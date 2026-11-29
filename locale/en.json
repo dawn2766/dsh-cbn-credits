@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "CBN credits",
+    "description": "Shows the AI credit usage and allowance of your CBN accounts on one Settings page beside Account, and adds or removes accounts there. Each account's CNB token is stored only in this machine's credential store and is read by the local service, never by the page. Reads happen when the page opens and when you press Refresh.",
+    "detail": "docs/DETAIL.md"
+  }
+}

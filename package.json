@@ -1,0 +1,64 @@
+{
+  "name": "dsh-cbn-credits",
+  "version": "1.0.0",
+  "private": true,
+  "description": "在设置页的账号与余额旁显示多个 CBN 账号的 AI 积分额度（已用与总量），支持添加新账号。",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src/accounts.mjs",
+    "src/quota.mjs",
+    "src/store.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/logic.test.mjs",
+    "test:host": "node test/host-integration.mjs --credentials \"$HOME/.dsh/.credentials.yaml\"",
+    "test:live": "node test/host-integration.mjs --credentials \"$HOME/.dsh/.credentials.yaml\" --live"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cbn",
+    "cnb",
+    "credits",
+    "quota",
+    "额度",
+    "积分"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dawn2766/dsh-cbn-credits.git"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
+}

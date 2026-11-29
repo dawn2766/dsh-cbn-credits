@@ -1,0 +1,11 @@
+node_modules/
+*.log
+
+# Never commit a local credential document — it holds CNB personal access
+# tokens in plaintext.
+.credentials.yaml
+.credentials.yaml.*
+*.seed-backup
+
+.DS_Store
+Thumbs.db

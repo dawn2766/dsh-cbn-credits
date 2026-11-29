@@ -1,0 +1,310 @@
+/**
+ * Host-level integration harness: drives the real plugin `apply()` against a
+ * minimal Cordis-shaped context whose credential store is the real
+ * `$DSH_HOME/.credentials.yaml`, then calls the registered route handler with
+ * synthetic HTTP objects.
+ *
+ * This exercises the production path end to end 鈥?route admission, operation
+ * dispatch, document read/write, and the live CNB quota read 鈥?without a
+ * browser session. It writes to a temporary copy of the credential file, never
+ * the live one.
+ *
+ * Usage:
+ *   node test/host-integration.mjs --credentials <file> [--live] [--json]
+ */
+
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { parse as parseYaml } from './mini-yaml.mjs'
+
+/**
+ * Write one value as a single-quoted YAML scalar.
+ * @param {unknown} value - the value.
+ * @returns {string} the scalar text.
+ */
+function quote(value) {
+  if (typeof value === 'string') return "'" + value.replace(/'/g, "''") + "'"
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return 'null'
+}
+
+/**
+ * Serialize the credential document back to the store's block style.
+ * @param {Record<string, any>} document - the parsed document.
+ * @returns {string} the YAML text.
+ */
+function stringify(document) {
+  const lines = ['version: ' + quote(document.version ?? 1)]
+  const records = document.records ?? {}
+  lines.push('records:')
+  for (const [key, record] of Object.entries(records)) {
+    lines.push('  ' + key + ':')
+    lines.push('    kind: ' + quote(record.kind))
+    lines.push('    payload:')
+    for (const [field, value] of Object.entries(record.payload ?? {})) {
+      if (Array.isArray(value)) {
+        lines.push('      ' + field + ':')
+        for (const item of value) {
+          let first = true
+          for (const [name, inner] of Object.entries(item)) {
+            if (first) {
+              lines.push('        - ' + name + ': ' + quote(inner))
+              first = false
+            } else {
+              lines.push('          ' + name + ': ' + quote(inner))
+            }
+          }
+        }
+        continue
+      }
+      lines.push('      ' + field + ': ' + quote(value))
+    }
+  }
+  const refs = document.refs ?? {}
+  lines.push('refs:')
+  for (const [key, value] of Object.entries(refs)) lines.push('  ' + key + ': ' + quote(value))
+  return lines.join('\n') + '\n'
+}
+
+/** Read `--flag value` pairs from argv. */
+function parseArgs(argv) {
+  const args = { live: false, json: false }
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index]
+    if (token === '--live') args.live = true
+    else if (token === '--json') args.json = true
+    else if (token === '--credentials') args.credentials = argv[++index]
+  }
+  return args
+}
+
+/**
+ * A credential store over one YAML file, matching the seam's record contract.
+ * @param {string} path - the document path.
+ */
+class FileCredentials {
+  constructor(path) {
+    this.path = path
+  }
+
+  /** @returns {Record<string, unknown>} the parsed document. */
+  read() {
+    return parseYaml(readFileSync(this.path, 'utf8'))
+  }
+
+  /** @param {Record<string, unknown>} document - replacement document. */
+  write(document) {
+    writeFileSync(this.path, stringify(document), 'utf8')
+  }
+
+  /** @param {string} key - `<scope>/<id>`. */
+  async readRecord(key) {
+    return (this.read().records ?? {})[key]
+  }
+
+  /** @param {string} key - `<scope>/<id>`. @param {Function} mutate - record mutation. */
+  async modifyRecord(key, mutate) {
+    const document = this.read()
+    document.records ??= {}
+    const next = await mutate(document.records[key])
+    if (next === undefined) return document.records[key]
+    document.records[key] = next
+    this.write(document)
+    return next
+  }
+}
+
+/** Minimal Context stand-in carrying only what the plugin actually uses. */
+function makeContext(credentials) {
+  const services = { credentials }
+  const effects = []
+  const warnings = []
+  /** A child context exposing the same services as properties, like the real one. */
+  const child = () => ({
+    get: name => services[name],
+    logger: { warn: message => warnings.push(String(message)) },
+    effect(callback) {
+      effects.push(callback())
+    },
+    inject(names, callback) {
+      for (const name of names) {
+        if (services[name] === undefined) return
+      }
+      callback(context)
+    },
+    ...services,
+  })
+  const context = {
+    get: name => services[name],
+    logger: { warn: message => warnings.push(String(message)) },
+    effect(callback) {
+      effects.push(callback())
+    },
+    inject(names, callback) {
+      for (const name of names) {
+        if (services[name] === undefined) return
+      }
+      callback(child())
+    },
+    get credentials() { return services.credentials },
+    get webServer() { return services.webServer },
+  }
+  return { context, services, effects, warnings }
+}
+
+/** Minimal `webServer` stand-in that records routes. */
+function makeWebServer() {
+  const routes = new Map()
+  return {
+    routes,
+    register(route) {
+      routes.set(route.path, route)
+      return () => routes.delete(route.path)
+    },
+  }
+}
+
+/**
+ * Build synthetic request/response objects for the route.
+ * @param {{op?: string}} body - JSON body.
+ * @param {'POST' | 'GET'} [method] - HTTP method.
+ */
+function makeExchange(body, method = 'POST') {
+  const chunks = [Buffer.from(JSON.stringify(body), 'utf8')]
+  const request = {
+    method,
+    url: '/__dsh-cbn-credits/api',
+    headers: {},
+    on(event, handler) {
+      if (event === 'data') for (const chunk of chunks) handler(chunk)
+      if (event === 'end') handler()
+      if (event === 'error') { /* nothing */ }
+      if (event === 'aborted') { /* nothing */ }
+      return request
+    },
+    resume() {},
+  }
+  const response = {
+    status: 0,
+    headers: {},
+    payload: '',
+    writeHead(status, headers) {
+      this.status = status
+      this.headers = headers ?? {}
+      return this
+    },
+    end(payload) {
+      this.payload = payload ?? ''
+      return this
+    },
+  }
+  return { request, response }
+}
+
+const args = parseArgs(process.argv.slice(2))
+if (args.credentials === undefined) {
+  console.error('usage: host-integration.mjs --credentials <file> [--live] [--json]')
+  process.exit(2)
+}
+
+const workdir = mkdtempSync(join(tmpdir(), 'cbcr-harness-'))
+const sandbox = join(workdir, 'credentials.yaml')
+
+try {
+  writeFileSync(sandbox, readFileSync(args.credentials, 'utf8'), 'utf8')
+
+  const credentials = new FileCredentials(sandbox)
+  const { context, services, warnings } = makeContext(credentials)
+  services.webServer = makeWebServer()
+
+  const { apply } = await import('../index.js')
+  apply(context, {})
+
+  const route = services.webServer.routes.get('/__dsh-cbn-credits/api')
+  if (route === undefined) throw new Error('the plugin registered no route')
+  /** @param {Record<string, unknown>} body - request body. */
+  const call = async body => {
+    const { request, response } = makeExchange(body)
+    await route.handler(request, response)
+    return { status: response.status, body: JSON.parse(response.payload || '{}') }
+  }
+
+  const report = { live: args.live, steps: [] }
+  /** @param {string} name - step label. @param {unknown} detail - asserted outcome. */
+  const step = (name, detail) => report.steps.push({ name, detail })
+
+  // 1. The seeded accounts are visible, redacted, and carry no token.
+  const state = await call({ op: 'state' })
+  if (state.status !== 200 || state.body.ok !== true) throw new Error(`state failed: ${JSON.stringify(state)}`)
+  report.accounts = state.body.accounts
+  const leaked = JSON.stringify(state.body).match(/[A-Za-z0-9_-]{20,}/g) ?? []
+  if (leaked.length > 0) throw new Error(`state leaked a long secret-like string: ${leaked.join(', ')}`)
+  if (!state.body.accounts.every(account => account.hasToken === true)) {
+    throw new Error('a seeded account reports no token')
+  }
+  step('state lists both seeded accounts with tokens configured', state.body.accounts.map(a => a.id))
+
+  // 2. An unknown operation is refused.
+  const unknown = await call({ op: 'nope' })
+  if (unknown.status !== 400) throw new Error(`unknown op answered ${unknown.status}`)
+  step('unknown operation refused with 400', unknown.body.error)
+
+  // 3. Save validation rejects a bad id and does not touch the store.
+  const badSave = await call({ op: 'save', id: 'Bad Id', org: 'x', token: 'tokentokentoken' })
+  if (badSave.status !== 200 || badSave.body.ok !== false) throw new Error('bad save was accepted')
+  step('a malformed account id is refused', badSave.body.error)
+
+  // 4. A create round-trips, then a remove restores the original list.
+  const created = await call({ op: 'save', id: 'harness', org: 'TestOrg', token: 'harness-token-123456' })
+  if (created.body.ok !== true) throw new Error(`create failed: ${JSON.stringify(created.body)}`)
+  const afterCreate = created.body.accounts.map(a => a.id)
+  if (!afterCreate.includes('harness')) throw new Error('create did not persist')
+  step('a new account is created', afterCreate)
+
+  const removed = await call({ op: 'remove', id: 'harness' })
+  if (removed.body.ok !== true) throw new Error('remove failed')
+  if (removed.body.accounts.some(a => a.id === 'harness')) throw new Error('remove did not persist')
+  step('the new account is removed again', removed.body.accounts.map(a => a.id))
+
+  // 5. An edit that leaves the token blank keeps the stored one.
+  const kept = await call({ op: 'save', id: 'ghw', org: 'Jarlic12', token: '', replaces: 'ghw' })
+  if (kept.body.ok !== true) throw new Error(`token-preserving edit failed: ${JSON.stringify(kept.body)}`)
+  if (!kept.body.accounts.find(a => a.id === 'ghw')?.hasToken) {
+    throw new Error('a blank token wiped the stored token')
+  }
+  step('an edit with a blank token keeps the stored token', 'ghw still hasToken')
+
+  // 6. Live quota read across every account (opt-in: it calls CNB).
+  if (args.live) {
+    const quota = await call({ op: 'quota' })
+    if (quota.body.ok !== true) throw new Error(`quota failed: ${JSON.stringify(quota.body)}`)
+    report.readAt = quota.body.readAt
+    report.results = quota.body.results
+    for (const result of quota.body.results) {
+      if (result.ok !== true) throw new Error(`account ${result.id} read failed: ${result.error}`)
+      const { credits, dev, ci } = result.snapshot
+      if (!(credits.total > 0)) throw new Error(`account ${result.id} reports no allowance`)
+      if (credits.used < 0 || credits.used > credits.total * 1.5) throw new Error(`account ${result.id} reports an implausible used amount`)
+      console.log(
+        `live ${result.id} (${result.snapshot.org}): credits ${credits.used} / ${credits.total}`
+        + ` (${credits.percent.toFixed(1)}%, ${credits.remaining} left)`
+        + ` 路 dev ${dev.used} / ${dev.total} core-h`
+        + (ci.total > 0 ? ` 路 ci ${ci.used} / ${ci.total} core-h` : ''),
+      )
+    }
+    step('live quota read succeeded for every account', quota.body.results.map(r => r.id))
+
+    // A single-account read must answer for just that account.
+    const single = await call({ op: 'quota', id: 'primary' })
+    if (single.body.results.length !== 1) throw new Error('single-account read returned the wrong count')
+    step('a single-account read returns exactly one result', single.body.results[0].id)
+  }
+
+  report.warnings = warnings
+  if (args.json) console.log(JSON.stringify(report, null, 2))
+  else console.log(`harness ok: ${report.steps.length} steps, ${warnings.length} warnings`)
+} finally {
+  rmSync(workdir, { recursive: true, force: true })
+}

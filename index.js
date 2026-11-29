@@ -1,0 +1,312 @@
+/**
+ * Host half of the CBN credits bundle.
+ *
+ * It owns three things and nothing else:
+ *   1. the account document, in the Harness credential store (`AccountStore`);
+ *   2. one same-origin `webServer` route the Settings page calls;
+ *   3. the quota reads themselves, so no page ever holds a CNB token.
+ *
+ * The route is a direct `webServer` registration, so the composition does not
+ * fence it: every request is admitted through `connection.requestRejection`
+ * first (Host/Origin fence plus browser-session authentication), exactly as the
+ * Host's own routes are.
+ *
+ * @module dsh-cbn-credits
+ */
+
+import { AccountError, validateAccount } from './src/accounts.mjs'
+import { fetchQuota, QuotaError } from './src/quota.mjs'
+import { AccountStore } from './src/store.mjs'
+
+export const name = 'dsh-cbn-credits'
+export const inject = ['credentials']
+
+/** Route the Settings page calls. Deliberately outside any path the shell owns. */
+const ROUTE = '/__dsh-cbn-credits/api'
+
+/** Default CNB API origin; overridable per document. */
+const DEFAULT_BASE = 'https://api.cnb.cool'
+
+/** Largest request body this route will buffer, in bytes. */
+const BODY_LIMIT = 16 * 1024
+
+/** Per-upstream read timeout, in milliseconds. */
+const TIMEOUT_MS = 15_000
+
+/** Largest number of accounts in one document. */
+const MAX_ACCOUNTS = 24
+
+/**
+ * The accepted document-level API origins.
+ * @param {unknown} value - candidate origin.
+ * @returns {boolean} whether the value is an http(s) origin.
+ */
+function isOrigin(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 200) return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Read a bounded JSON request body.
+ * @param {import('node:http').IncomingMessage} request - the incoming request.
+ * @returns {Promise<Record<string, unknown>>} the parsed object.
+ * @throws {Error} on an oversized, unreadable, or non-object body.
+ */
+function readJsonBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    let settled = false
+    const fail = error => {
+      if (settled) return
+      settled = true
+      reject(error)
+    }
+    request.on('data', chunk => {
+      size += chunk.length
+      if (size > BODY_LIMIT) {
+        chunks.length = 0
+        fail(Object.assign(new Error('body-too-large'), { code: 'body-too-large' }))
+        return
+      }
+      chunks.push(chunk)
+    })
+    request.on('end', () => {
+      if (settled) return
+      settled = true
+      const raw = Buffer.concat(chunks).toString('utf8')
+      if (raw.trim().length === 0) {
+        resolve({})
+        return
+      }
+      let parsed
+      try {
+        parsed = JSON.parse(raw)
+      } catch {
+        reject(Object.assign(new Error('bad-json'), { code: 'bad-json' }))
+        return
+      }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        reject(Object.assign(new Error('bad-json'), { code: 'bad-json' }))
+        return
+      }
+      resolve(parsed)
+    })
+    request.on('error', fail)
+    request.on('aborted', () => fail(Object.assign(new Error('aborted'), { code: 'aborted' })))
+  })
+}
+
+/**
+ * Write one JSON response.
+ * @param {import('node:http').ServerResponse} response - the response.
+ * @param {number} status - HTTP status.
+ * @param {unknown} body - JSON-serializable payload.
+ */
+function respond(response, status, body) {
+  const payload = JSON.stringify(body)
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(payload),
+  })
+  response.end(payload)
+}
+
+/**
+ * The composition's connection service, when this Host has one. Read lazily so
+ * a Host without it still serves the route under the weaker checks below.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @returns {{ requestRejection?: (request: unknown) => unknown, admit?: (request: unknown) => unknown } | undefined} the service.
+ */
+function connectionOf(ctx) {
+  try {
+    return typeof ctx?.get === 'function' ? ctx.get('connection') : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Admit one request, or answer it.
+ * @param {import('node:http').IncomingMessage} request - incoming request.
+ * @param {import('node:http').ServerResponse} response - response to answer with on refusal.
+ * @param {ReturnType<typeof connectionOf>} connection - the connection service, when present.
+ * @returns {boolean} whether the request may proceed.
+ */
+function admitted(request, response, connection) {
+  if (connection !== undefined && typeof connection?.requestRejection === 'function') {
+    let status
+    try {
+      status = connection.requestRejection(request)
+    } catch {
+      // A composition that cannot answer for this request must not open the
+      // route: fail closed rather than fall through to a weaker check.
+      status = 403
+    }
+    if (typeof status === 'number') {
+      respond(response, status, { ok: false, error: status === 401 ? 'unauthorized' : 'forbidden' })
+      return false
+    }
+    return true
+  }
+  // No connection service (a non-Web Host, or a test composition): only this
+  // machine could reach a loopback listener anyway.
+  return true
+}
+
+/**
+ * Register the route and its operations.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {{ base?: string }} config - plugin configuration.
+ */
+export function apply(ctx, config) {
+  const defaultBase = isOrigin(config?.base) ? config.base : DEFAULT_BASE
+  const store = new AccountStore(ctx)
+  const connection = connectionOf(ctx)
+
+  /**
+   * The `state` operation: what the page renders.
+   * @returns {Promise<Record<string, unknown>>} the response body.
+   */
+  const state = async () => {
+    const document = await store.read()
+    return { ok: true, ...AccountStore.publicState(document, defaultBase) }
+  }
+
+  /**
+   * The `quota` operation: read every configured account concurrently and
+   * report per-account outcomes, so one unreachable account never blanks the
+   * whole page.
+   * @param {{ id?: unknown }} input - optional account id to read alone.
+   * @returns {Promise<Record<string, unknown>>} the response body.
+   */
+  const quota = async input => {
+    const document = await store.read()
+    const only = typeof input?.id === 'string' && input.id.length > 0 ? input.id : undefined
+    const targets = only === undefined ? document.accounts : document.accounts.filter(a => a.id === only)
+    if (only !== undefined && targets.length === 0) {
+      return { ok: false, error: 'account-not-found' }
+    }
+    const base = document.base.length > 0 ? document.base : defaultBase
+    const results = await Promise.all(targets.map(async account => {
+      if (account.token.length === 0) {
+        return { id: account.id, ok: false, error: '未配置 CNB 令牌' }
+      }
+      try {
+        const snapshot = await fetchQuota({ org: account.org, token: account.token, base, timeoutMs: TIMEOUT_MS })
+        return { id: account.id, ok: true, snapshot }
+      } catch (error) {
+        const message = error instanceof QuotaError ? error.message : '读取额度失败'
+        return { id: account.id, ok: false, error: message, status: error?.status }
+      }
+    }))
+    return { ok: true, readAt: Date.now(), results }
+  }
+
+  /**
+   * The `save` operation: create or replace one account.
+   * @param {Record<string, unknown>} input - submitted fields.
+   * @returns {Promise<Record<string, unknown>>} the response body.
+   */
+  const save = async input => {
+    const replaced = typeof input?.replaces === 'string' ? input.replaces : ''
+    const document = await store.read()
+    const existing = document.accounts.find(account => account.id === (replaced || input?.id))
+    let account
+    try {
+      account = validateAccount(input, { requireToken: existing === undefined })
+    } catch (error) {
+      if (error instanceof AccountError) return { ok: false, error: error.message }
+      throw error
+    }
+    const token = account.token.length > 0 ? account.token : (existing?.token ?? '')
+    const next = {
+      ...account,
+      token,
+    }
+    if (existing === undefined && document.accounts.length >= MAX_ACCOUNTS) {
+      return { ok: false, error: `最多支持 ${MAX_ACCOUNTS} 个账号` }
+    }
+    const accounts = document.accounts
+      .filter(entry => entry.id !== replaced && entry.id !== account.id)
+      .concat(next)
+    const written = await store.update(current => ({
+      ...current,
+      base: typeof input?.base === 'string' && isOrigin(input.base) ? input.base : current.base,
+      accounts,
+    }))
+    return { ok: true, ...AccountStore.publicState(written, defaultBase) }
+  }
+
+  /**
+   * The `remove` operation: forget one account.
+   * @param {Record<string, unknown>} input - `{ id }`.
+   * @returns {Promise<Record<string, unknown>>} the response body.
+   */
+  const remove = async input => {
+    const id = typeof input?.id === 'string' ? input.id : ''
+    if (id.length === 0) return { ok: false, error: '缺少账号 ID' }
+    const written = await store.update(current => ({
+      ...current,
+      accounts: current.accounts.filter(account => account.id !== id),
+    }))
+    return { ok: true, ...AccountStore.publicState(written, defaultBase) }
+  }
+
+  /** Operation table the route dispatches through. */
+  const operations = { state, quota, save, remove }
+
+  /**
+   * @param {import('node:http').IncomingMessage} request - incoming request.
+   * @param {import('node:http').ServerResponse} response - response.
+   */
+  const handle = async (request, response) => {
+    if (!admitted(request, response, connection)) return
+    const method = request.method ?? 'GET'
+    if (method !== 'GET' && method !== 'POST') {
+      response.writeHead(405, { allow: 'GET, POST' })
+      response.end()
+      return
+    }
+    let input
+    if (method === 'POST') {
+      try {
+        input = await readJsonBody(request)
+      } catch (error) {
+        const code = error?.code
+        respond(response, code === 'body-too-large' ? 413 : 400, { ok: false, error: '请求内容无法解析' })
+        return
+      }
+    } else {
+      const url = new URL(request.url ?? ROUTE, 'http://localhost')
+      input = Object.fromEntries(url.searchParams.entries())
+    }
+    const operation = String(input?.op ?? '')
+    const run = Object.hasOwn(operations, operation) ? operations[operation] : undefined
+    if (run === undefined) {
+      respond(response, 400, { ok: false, error: 'unknown-operation' })
+      return
+    }
+    try {
+      respond(response, 200, await run(input))
+    } catch (error) {
+      ctx.logger?.warn?.(`[dsh-cbn-credits] ${operation} failed: ${error?.message ?? 'unknown error'}`)
+      respond(response, 500, { ok: false, error: '操作失败，请重试' })
+    }
+  }
+
+  ctx.inject(['webServer'], webCtx => {
+    webCtx.effect(
+      () => webCtx.webServer.register({ kind: 'exact', path: ROUTE, handler: handle }),
+      'dsh-cbn-credits: quota route',
+    )
+  })
+}
+
+export { ROUTE as ROUTE_PATH }

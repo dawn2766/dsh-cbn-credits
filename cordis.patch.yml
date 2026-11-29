@@ -1,0 +1,22 @@
+# dsh-cbn-credits profile patch layer.
+#
+# One entry mounts the Host half (the account store and the same-origin quota
+# route). The browser half is picked up by dsh-client-modules through the
+# package's own `dsh.client` declaration, exactly like the shipped ui-*
+# packages.
+#
+# The CNB tokens live in the Harness credential store, never here: this file is
+# world-readable and lands in the profile directory.
+#
+# Override only what you need. A profile row naming the same id REPLACES this
+# entry's config wholesale — the loader assigns the field rather than merging.
+#   - id: dsh-cbn-credits
+#     config:
+#       base: https://api.cnb.cool
+- insert:
+    - id: dsh-cbn-credits
+      name: 'dsh-cbn-credits'
+      config:
+        # CNB API origin. Leave empty for the public platform; a self-hosted
+        # CNB instance names its own origin here.
+        base: ''
