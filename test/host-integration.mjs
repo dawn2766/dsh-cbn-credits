@@ -257,7 +257,7 @@ try {
   if (!first.body.accounts.every(account => account.hasToken === true)) {
     throw new Error('a seeded account reports no token')
   }
-  step('one read returns both seeded accounts, redacted', first.body.accounts.map(a => a.id))
+  step('one read returns both seeded accounts, redacted', first.body.accounts.map(a => a.org))
 
   // 2. An unknown operation is refused.
   const unknown = await call({ op: 'nope' })
@@ -265,28 +265,29 @@ try {
   step('unknown operation refused with 400', unknown.body.error)
 
   // 3. Save validation reports a stable code and the offending field.
-  const badSave = await call({ op: 'save', id: 'Bad Id', org: 'x', token: 'tokentokentoken' })
+  const badSave = await call({ op: 'save', org: 'bad org!', token: 'tokentokentoken' })
   if (badSave.status !== 200 || badSave.body.ok !== false) throw new Error('bad save was accepted')
-  if (badSave.body.error !== 'id-format' || badSave.body.field !== 'id') {
+  if (badSave.body.error !== 'org-invalid' || badSave.body.field !== 'org') {
     throw new Error(`bad save reported ${JSON.stringify(badSave.body)}`)
   }
-  step('a malformed account id is refused with a code and a field', `${badSave.body.error}/${badSave.body.field}`)
+  step('a malformed organization is refused with a code and a field', `${badSave.body.error}/${badSave.body.field}`)
 
   // 4. A create round-trips, then a remove restores the original list.
-  const created = await call({ op: 'save', id: 'harness', org: 'TestOrg', token: 'harness-token-123456' })
+  const created = await call({ op: 'save', org: 'TestOrg', token: 'harness-token-123456' })
   if (created.body.ok !== true) throw new Error(`create failed: ${JSON.stringify(created.body)}`)
-  const afterCreate = created.body.accounts.map(a => a.id)
-  if (!afterCreate.includes('harness')) throw new Error('create did not persist')
+  const afterCreate = created.body.accounts.map(a => a.org)
+  if (!afterCreate.includes('TestOrg')) throw new Error('create did not persist')
+  if (created.body.org !== 'TestOrg') throw new Error(`create answered org ${JSON.stringify(created.body.org)}`)
   step('a new account is created', afterCreate)
 
-  const removed = await call({ op: 'remove', id: 'harness' })
+  const removed = await call({ op: 'remove', org: 'TestOrg' })
   if (removed.body.ok !== true) throw new Error('remove failed')
-  if (removed.body.accounts.some(a => a.id === 'harness')) throw new Error('remove did not persist')
-  step('the new account is removed again', removed.body.accounts.map(a => a.id))
+  if (removed.body.accounts.some(a => a.org === 'TestOrg')) throw new Error('remove did not persist')
+  step('the new account is removed again', removed.body.accounts.map(a => a.org))
 
   // 4b. A removal that names nothing is a stale page, not a success: the page
   //     needs the failure to refresh instead of pretending the row is gone.
-  const staleRemove = await call({ op: 'remove', id: 'never-existed' })
+  const staleRemove = await call({ op: 'remove', org: 'NeverExisted' })
   if (staleRemove.body.ok !== false || staleRemove.body.error !== 'account-not-found') {
     throw new Error(`a missing account removal reported ${JSON.stringify(staleRemove.body)}`)
   }
@@ -294,97 +295,101 @@ try {
 
   // 4c. The same for an edit: a page acting on a list that moved on must learn
   //     it, rather than having its `replaces` silently become a create.
-  const staleEdit = await call({ op: 'save', id: 'never-existed', org: 'TestOrg', token: 'harness-token-123456', replaces: 'never-existed' })
+  const staleEdit = await call({
+    op: 'save', org: 'NeverExisted', token: 'harness-token-123456', replaces: 'NeverExisted',
+  })
   if (staleEdit.body.ok !== false || staleEdit.body.error !== 'account-not-found') {
     throw new Error(`an edit of a missing account reported ${JSON.stringify(staleEdit.body)}`)
   }
   step('editing an unknown account is refused', staleEdit.body.error)
 
+  // 4d. One organization is one allowance, so it may appear once. A different
+  //     spelling of a listed organization is the same account, not a second one.
+  const seededOrg = first.body.accounts[0].org
+  const clash = await call({ op: 'save', org: seededOrg.toLowerCase(), token: 'harness-token-123456' })
+  if (clash.body.ok !== false || clash.body.error !== 'duplicate-org') {
+    throw new Error(`a duplicate organization reported ${JSON.stringify(clash.body)}`)
+  }
+  step('a second account for the same organization is refused', clash.body.error)
+
   // 5. An edit that leaves the token blank keeps the stored one.
-  const kept = await call({ op: 'save', id: 'ghw', org: 'Jarlic12', token: '', replaces: 'ghw' })
+  const kept = await call({ op: 'save', org: seededOrg, token: '', replaces: seededOrg })
   if (kept.body.ok !== true) throw new Error(`token-preserving edit failed: ${JSON.stringify(kept.body)}`)
-  if (!kept.body.accounts.find(a => a.id === 'ghw')?.hasToken) {
+  if (!kept.body.accounts.find(a => a.org === seededOrg)?.hasToken) {
     throw new Error('a blank token wiped the stored token')
   }
-  // The page re-reads the account it just wrote, so the response must name it
-  // even when the Host derived the id rather than the user typing it.
-  if (kept.body.id !== 'ghw') throw new Error(`a saved account answered id ${JSON.stringify(kept.body.id)}`)
-  step('an edit with a blank token keeps the stored token', `ghw still hasToken, id ${kept.body.id}`)
+  // The page re-reads the account it just wrote, so the response must name it.
+  if (kept.body.org !== seededOrg) throw new Error(`a saved account answered org ${JSON.stringify(kept.body.org)}`)
+  step('an edit with a blank token keeps the stored token', `${seededOrg} still hasToken`)
 
-  // 5b. A create that reuses an existing id is a *replacement*, so it must carry
-  //    a token — a blank one keeps the current token, and a new one replaces it.
-  //    Prove the blank-token path did not wipe it (step 5), then prove a real
-  //    token survives a round trip by re-saving the stored one.
+  // 5b. A replacement over an existing organization keeps its token when the
+  //     field is blank — proved by re-saving what step 5 left in place.
   const before = (await call({ op: 'read' })).body
-  if (!before.accounts.find(a => a.id === 'ghw')?.hasToken) throw new Error('ghw lost its token')
-  const replace = await call({ op: 'save', id: 'ghw', org: 'Jarlic12', token: '', replaces: 'ghw' })
+  if (!before.accounts.find(a => a.org === seededOrg)?.hasToken) throw new Error(`${seededOrg} lost its token`)
+  const replace = await call({ op: 'save', org: seededOrg, token: '', replaces: seededOrg })
   if (replace.body.ok !== true) throw new Error(`replacement failed: ${JSON.stringify(replace.body)}`)
-  if (!replace.body.accounts.find(a => a.id === 'ghw')?.hasToken) {
-    throw new Error('a replacement over an existing id dropped the stored token')
+  if (!replace.body.accounts.find(a => a.org === seededOrg)?.hasToken) {
+    throw new Error('a replacement over an existing organization dropped the stored token')
   }
-  step('replacing an id keeps its stored token when the field is blank', 'ghw still hasToken')
+  step('replacing an account keeps its stored token when the field is blank', `${seededOrg} still hasToken`)
 
-  // 5c. A token-only create derives its organization and label. The seeded
-  //     account is removed first so the derived label has somewhere to land;
+  // 5c. A token-only create discovers its organization. The seeded account is
+  //     removed first so the discovered organization has somewhere to land;
   //     the sandbox copy is discarded afterwards either way.
   if (args.live) {
-    const seeded = (await call({ op: 'read' })).body.accounts[0]
-    if (seeded === undefined) throw new Error('no seeded account to copy')
     const document = credentials.read()
     const stored = document.records['dsh-cbn-credits/accounts'].payload.accounts
-      .find(entry => entry.id === seeded.id)
+      .find(entry => entry.org === seededOrg)
     if (stored === undefined) throw new Error('the seeded account has no stored record')
-    const cleared = await call({ op: 'remove', id: stored.id })
+    const cleared = await call({ op: 'remove', org: stored.org })
     if (cleared.body.ok !== true) throw new Error(`could not clear the seeded account: ${JSON.stringify(cleared.body)}`)
-    // A token alone: the Host discovers the organization and derives the label.
+    // A token alone: the Host discovers the organization it reaches.
     const derived = await call({ op: 'save', token: stored.token })
     if (derived.body.ok !== true) throw new Error(`token-only create failed: ${JSON.stringify(derived.body)}`)
-    const restored = derived.body.accounts.find(entry => entry.org === stored.org)
-    if (restored === undefined) throw new Error('a token-only create persisted no account for that organization')
-    if (restored.id !== derived.body.id) throw new Error('the saved response names a different account than it wrote')
-    step('a token-only create derives its organization and label', `${restored.org} -> ${restored.id}`)
+    if (derived.body.org !== stored.org) {
+      throw new Error(`a token-only create landed on ${JSON.stringify(derived.body.org)}, not ${stored.org}`)
+    }
+    step('a token-only create discovers its organization', derived.body.org)
     // The same save again, without `replaces`, is refused rather than silently
-    // overwriting: the derived label is already taken.
+    // overwriting: that organization is already stored.
     const again = await call({ op: 'save', token: stored.token })
-    if (again.body.ok !== false || again.body.error !== 'duplicate-id') {
+    if (again.body.ok !== false || again.body.error !== 'duplicate-org') {
       throw new Error(`a second token-only create reported ${JSON.stringify(again.body)}`)
     }
     step('a second token-only create for the same organization is refused', again.body.error)
-  }
 
-  // 7. Live quota read across every account (opt-in: it calls CNB).
-  if (args.live) {
+    // 7. Live quota read across every account (opt-in: it calls CNB).
     const read = await call({ op: 'read' })
     if (read.body.ok !== true) throw new Error(`read failed: ${JSON.stringify(read.body)}`)
     report.readAt = read.body.readAt
     report.results = read.body.results
     for (const result of read.body.results) {
-      if (result.ok !== true) throw new Error(`account ${result.id} read failed: ${result.code}`)
+      if (result.ok !== true) throw new Error(`account ${result.org} read failed: ${result.code}`)
       const { credits, dev, ci } = result.snapshot
-      if (!(credits.total > 0)) throw new Error(`account ${result.id} reports no allowance`)
-      if (credits.used < 0 || credits.used > credits.total * 1.5) throw new Error(`account ${result.id} reports an implausible used amount`)
+      if (!(credits.total > 0)) throw new Error(`account ${result.org} reports no allowance`)
+      if (credits.used < 0 || credits.used > credits.total * 1.5) throw new Error(`account ${result.org} reports an implausible used amount`)
       console.log(
-        `live ${result.id} (${result.snapshot.org}): credits ${credits.used} / ${credits.total}`
+        `live ${result.org}: credits ${credits.used} / ${credits.total}`
         + ` (${credits.percent.toFixed(1)}%, ${credits.remaining} left)`
         + ` · dev ${dev.used} / ${dev.total} core-h`
         + (ci.total > 0 ? ` · ci ${ci.used} / ${ci.total} core-h` : ''),
       )
     }
-    step('live quota read succeeded for every account', read.body.results.map(r => r.id))
+    step('live quota read succeeded for every account', read.body.results.map(r => r.org))
 
     // A single-account read must answer for just that account, while still
-    // returning the whole list. The id is taken from the read, not hard-coded,
-    // so renaming a local label does not break the harness.
-    const first = read.body.results[0]?.id
-    if (first === undefined) throw new Error('no account to read')
-    const single = await call({ op: 'read', id: first })
+    // returning the whole list. The organization is taken from the read, not
+    // hard-coded, so renaming one on CNB does not break the harness.
+    const only = read.body.results[0]?.org
+    if (only === undefined) throw new Error('no account to read')
+    const single = await call({ op: 'read', org: only })
     if (single.body.results === undefined || single.body.results.length !== 1) {
       throw new Error('single-account read returned the wrong count')
     }
     if (single.body.accounts.length !== read.body.accounts.length) {
       throw new Error('a single-account read filtered the account list')
     }
-    step('a single-account read returns one result and the whole list', single.body.results[0].id)
+    step('a single-account read returns one result and the whole list', single.body.results[0].org)
   }
 
   report.warnings = warnings

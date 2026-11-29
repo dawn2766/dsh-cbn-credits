@@ -11,10 +11,13 @@
  * first (Host/Origin fence plus browser-session authentication), exactly as the
  * Host's own routes are.
  *
+ * An account is a CNB organization. CNB meters the allowance per organization,
+ * so the slug is the identity the page addresses accounts by.
+ *
  * @module dsh-cbn-credits
  */
 
-import { AccountError, deriveId, validateAccount } from './src/accounts.mjs'
+import { AccountError, sameOrg, validateAccount } from './src/accounts.mjs'
 import { discoverOrgs, fetchQuota, QuotaError, QUOTA_ERRORS } from './src/quota.mjs'
 import { AccountStore } from './src/store.mjs'
 
@@ -122,7 +125,7 @@ function respond(response, status, body) {
  * The composition's connection service, when this Host has one. Read lazily so
  * a Host without it still serves the route under the weaker checks below.
  * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
- * @returns {{ requestRejection?: (request: unknown) => unknown, admit?: (request: unknown) => unknown } | undefined} the service.
+ * @returns {{ requestRejection?: (request: unknown) => unknown } | undefined} the service.
  */
 function connectionOf(ctx) {
   try {
@@ -195,45 +198,41 @@ export function apply(ctx, config) {
   const connection = connectionOf(ctx)
 
   /**
-   * The `state` operation: what the page renders.
-   * @returns {Promise<Record<string, unknown>>} the response body.
-   */
-  const state = async () => {
-    const document = await store.read()
-    return { ok: true, ...AccountStore.publicState(document, defaultBase) }
-  }
-
-  /**
    * The `read` operation: the page's one mount call. It returns the account
    * list and every quota reading together, so opening the page costs one round
    * trip instead of two. An account that fails carries its code and the others
    * still report.
-   * @param {{ id?: unknown }} input - optional account id to read alone.
+   * @param {{ org?: unknown }} input - optional organization to read alone.
    * @returns {Promise<Record<string, unknown>>} the response body.
    */
   const read = async input => {
     const document = await store.read()
     const publicState = AccountStore.publicState(document, defaultBase)
-    const only = typeof input?.id === 'string' && input.id.length > 0 ? input.id : undefined
-    const targets = only === undefined ? document.accounts : document.accounts.filter(a => a.id === only)
+    const only = typeof input?.org === 'string' && input.org.length > 0 ? input.org : undefined
+    const targets = only === undefined ? document.accounts : document.accounts.filter(a => sameOrg(a.org, only))
     if (only !== undefined && targets.length === 0) {
       return { ok: false, error: 'account-not-found', ...publicState }
     }
     const base = document.base.length > 0 ? document.base : defaultBase
     const results = await Promise.all(targets.map(async account => {
       if (account.token.length === 0) {
-        return { id: account.id, ok: false, code: QUOTA_ERRORS.TOKEN_MISSING }
+        return { org: account.org, ok: false, code: QUOTA_ERRORS.TOKEN_MISSING }
       }
       try {
         const snapshot = await fetchQuota({ org: account.org, token: account.token, base, timeoutMs: TIMEOUT_MS })
-        return { id: account.id, ok: true, snapshot }
+        return { org: account.org, ok: true, snapshot }
       } catch (error) {
+        const quotaError = error instanceof QuotaError ? error : undefined
+        // A transport failure carries the one detail that explains it
+        // (`ECONNREFUSED`, `ENOTFOUND`, …). The page only ever shows a stable
+        // code, so this is where that detail stays diagnosable.
+        if (quotaError?.detail !== undefined) {
+          ctx.logger?.warn?.(`[dsh-cbn-credits] ${account.org}: ${quotaError.code} (${quotaError.detail})`)
+        }
         return {
-          id: account.id,
+          org: account.org,
           ok: false,
-          code: error instanceof QuotaError ? error.code : QUOTA_ERRORS.NETWORK,
-          status: error?.status,
-          detail: error?.detail,
+          code: quotaError?.code ?? QUOTA_ERRORS.NETWORK,
         }
       }
     }))
@@ -241,18 +240,21 @@ export function apply(ctx, config) {
   }
 
   /**
-   * The `save` operation: create or replace one account.
+   * The `save` operation: create an account, or replace one.
    *
    * A new account needs only a token. The organization is discovered from it
-   * (`/user/groups`), and the id is derived from the organization; both may be
-   * given explicitly instead, and an edit inherits whatever it leaves out.
+   * (`/user/groups`) and may be given explicitly instead — necessary when the
+   * token reaches several organizations or none. An edit inherits the stored
+   * token when the field is left blank.
    * @param {Record<string, unknown>} input - submitted fields.
    * @returns {Promise<Record<string, unknown>>} the response body.
    */
   const save = async input => {
     const replaced = typeof input?.replaces === 'string' ? input.replaces : ''
     const document = await store.read()
-    const existing = document.accounts.find(account => account.id === (replaced || input?.id))
+    const existing = replaced.length > 0
+      ? document.accounts.find(account => sameOrg(account.org, replaced))
+      : undefined
     // An edit that names an account this document no longer holds is a stale
     // page, not a create with a missing token: say which it is.
     if (replaced.length > 0 && existing === undefined) {
@@ -265,18 +267,14 @@ export function apply(ctx, config) {
       // never read its quota.
       account = validateAccount(input, { requireToken: existing === undefined || existing.token.length === 0 })
     } catch (error) {
-      if (error instanceof AccountError) {
-        return { ok: false, error: error.code, field: error.field }
-      }
+      if (error instanceof AccountError) return { ok: false, error: error.code, field: error.field }
       throw error
     }
     const token = account.token.length > 0 ? account.token : (existing?.token ?? '')
 
     // The organization: explicit wins, then the stored one, then discovery.
     let org = account.org.length > 0 ? account.org : (existing?.org ?? '')
-    let discovered
     if (org.length === 0) {
-      if (token.length === 0) return { ok: false, error: 'token-required', field: 'token' }
       try {
         const groups = await discoverOrgs({ token, base: document.base || defaultBase, timeoutMs: TIMEOUT_MS })
         if (groups.length === 0) return { ok: false, error: 'org-undiscoverable', field: 'org' }
@@ -286,67 +284,50 @@ export function apply(ctx, config) {
           return { ok: false, error: 'org-ambiguous', orgs: groups.map(group => group.path) }
         }
         org = groups[0].path
-        discovered = org
       } catch (error) {
-        if (error instanceof QuotaError) {
-          return { ok: false, error: error.code, field: 'org' }
-        }
+        if (error instanceof QuotaError) return { ok: false, error: error.code, field: 'org' }
         throw error
       }
     }
 
-    // The id: explicit wins, then the stored one, then derived from the org.
-    const id = account.id.length > 0 ? account.id : (existing?.id ?? deriveId(org))
-    if (!/^[a-z][a-z0-9-]*$/.test(id)) return { ok: false, error: 'id-format', field: 'id' }
-
-    const next = {
-      id,
-      org,
-      token,
-      repo: account.repo.length > 0 ? account.repo : (existing?.repo ?? ''),
-    }
+    // One account per organization, matched case-insensitively: an edit that
+    // retypes the slug must not become a second row for the same allowance.
+    const taken = document.accounts.some(entry => sameOrg(entry.org, org) && entry.org !== existing?.org)
+    if (taken) return { ok: false, error: 'duplicate-org', field: 'org' }
     if (existing === undefined && document.accounts.length >= MAX_ACCOUNTS) {
       return { ok: false, error: 'too-many-accounts', limit: MAX_ACCOUNTS }
     }
-    if (existing === undefined && document.accounts.some(entry => entry.id === id)) {
-      return { ok: false, error: 'duplicate-id', field: 'id' }
-    }
-    const accounts = document.accounts
-      .filter(entry => entry.id !== replaced && entry.id !== id)
-      .concat(next)
+    // The list is re-read inside the write, so the replaced row is identified by
+    // its organization — the only identity an account has — and not by object.
+    const previous = existing?.org
     const written = await store.update(current => ({
       ...current,
-      base: typeof input?.base === 'string' && isOrigin(input.base) ? input.base : current.base,
-      accounts,
+      base: isOrigin(input?.base) ? input.base : current.base,
+      accounts: current.accounts
+        .filter(entry => previous === undefined || !sameOrg(entry.org, previous))
+        .concat({ org, token }),
     }))
-    return {
-      ok: true,
-      ...AccountStore.publicState(written, defaultBase),
-      // The page re-reads exactly the account it just wrote, so it needs the
-      // id even when the Host derived it rather than the user typing it.
-      id,
-      ...(discovered === undefined ? {} : { org: discovered }),
-    }
+    return { ok: true, ...AccountStore.publicState(written, defaultBase), org }
   }
 
   /**
    * The `remove` operation: forget one account.
-   * @param {Record<string, unknown>} input - `{ id }`.
+   * @param {Record<string, unknown>} input - `{ org }`.
    * @returns {Promise<Record<string, unknown>>} the response body.
    */
   const remove = async input => {
-    const id = typeof input?.id === 'string' ? input.id : ''
-    if (id.length === 0) return { ok: false, error: 'id-missing' }
+    const org = typeof input?.org === 'string' ? input.org.trim() : ''
+    if (org.length === 0) return { ok: false, error: 'org-missing', field: 'org' }
     const document = await store.read()
     // A removal that names nothing is not a no-op to celebrate: the page's list
     // is out of date, and saying so is what lets it refresh instead of
     // pretending the row is gone.
-    if (!document.accounts.some(account => account.id === id)) {
+    if (!document.accounts.some(account => sameOrg(account.org, org))) {
       return { ok: false, error: 'account-not-found', ...AccountStore.publicState(document, defaultBase) }
     }
     const written = await store.update(current => ({
       ...current,
-      accounts: current.accounts.filter(account => account.id !== id),
+      accounts: current.accounts.filter(account => !sameOrg(account.org, org)),
     }))
     return { ok: true, ...AccountStore.publicState(written, defaultBase) }
   }
@@ -371,8 +352,7 @@ export function apply(ctx, config) {
       try {
         input = await readJsonBody(request)
       } catch (error) {
-        const code = error?.code
-        respond(response, code === 'body-too-large' ? 413 : 400, { ok: false, error: '请求内容无法解析' })
+        respond(response, error?.code === 'body-too-large' ? 413 : 400, { ok: false, error: 'bad-json' })
         return
       }
     } else {
@@ -389,7 +369,7 @@ export function apply(ctx, config) {
       respond(response, 200, await run(input))
     } catch (error) {
       ctx.logger?.warn?.(`[dsh-cbn-credits] ${operation} failed: ${error?.message ?? 'unknown error'}`)
-      respond(response, 500, { ok: false, error: '操作失败，请重试' })
+      respond(response, 500, { ok: false, error: 'internal' })
     }
   }
 
@@ -400,5 +380,3 @@ export function apply(ctx, config) {
     )
   })
 }
-
-export { ROUTE as ROUTE_PATH }

@@ -7,13 +7,13 @@
  * token belongs — never in plugin configuration, which is world-readable and
  * lands in the profile directory.
  *
- * The token stays on the Host: {@link AccountStore#publicState} is the only
+ * The token stays on the Host: {@link AccountStore.publicState} is the only
  * shape that crosses into the browser.
  *
  * @module dsh-cbn-credits/store
  */
 
-import { publicAccount, readAccountList, sortAccounts } from './accounts.mjs'
+import { publicAccount, readAccountList } from './accounts.mjs'
 
 /** Credential-record scope: the plugin's own registered name. */
 const SCOPE = 'dsh-cbn-credits'
@@ -22,19 +22,25 @@ const SCOPE = 'dsh-cbn-credits'
 const RECORD_ID = 'accounts'
 
 /** Document version written by this build. */
-const VERSION = 1
+const VERSION = 2
 
 /**
  * Build the credential key for the document.
- * @param {(value: string) => unknown} credentialKey - the seam's key brand.
+ * @param {(scope: string, id: string) => unknown} credentialKey - the seam's key brand.
  * @returns {unknown} the branded key.
  */
 const recordKey = credentialKey => credentialKey(SCOPE, RECORD_ID)
 
 /**
  * Read the document out of a stored record, tolerating anything malformed.
+ *
+ * A version-1 document also carried a local `id` and a free-form `repo` note per
+ * account. Both are gone: the organization is the identity, and neither field
+ * ever reached the quota read. They are simply ignored here, so an existing
+ * document still loads and loses them on its next write.
+ *
  * @param {unknown} record - the record as stored, or undefined.
- * @returns {{ version: number, base: string, accounts: Array<{ id: string, org: string, repo: string, token: string }> }} the document.
+ * @returns {{ version: number, base: string, accounts: Array<{ org: string, token: string }> }} the document.
  */
 export function readDocument(record) {
   const empty = { version: VERSION, base: '', accounts: [] }
@@ -46,13 +52,13 @@ export function readDocument(record) {
   const tokens = new Map()
   for (const entry of rawAccounts) {
     if (entry === null || typeof entry !== 'object') continue
-    const id = typeof entry.id === 'string' ? entry.id : ''
-    const token = typeof entry.token === 'string' ? entry.token : ''
-    if (id) tokens.set(id, token)
+    const org = typeof entry.org === 'string' ? entry.org.trim().toLowerCase() : ''
+    if (org.length === 0) continue
+    tokens.set(org, typeof entry.token === 'string' ? entry.token : '')
   }
   const accounts = readAccountList(rawAccounts).map(account => ({
     ...account,
-    token: tokens.get(account.id) ?? '',
+    token: tokens.get(account.org.toLowerCase()) ?? '',
   }))
   return { version: VERSION, base, accounts }
 }
@@ -83,7 +89,7 @@ export class AccountStore {
   }
 
   /**
-   * @returns {Promise<{ version: number, base: string, accounts: Array<{ id: string, org: string, repo: string, token: string }> }>} the current document.
+   * @returns {Promise<{ version: number, base: string, accounts: Array<{ org: string, token: string }> }>} the current document.
    */
   async read() {
     const record = await this.ctx.credentials.readRecord(this.keyFor())
@@ -105,21 +111,15 @@ export class AccountStore {
 
   /**
    * The browser-safe view: accounts, each reduced to facts a page may hold.
-   * @param {{ version: number, base: string, accounts: Array<{ id: string, org: string, repo: string, token: string }> }} document - stored document.
+   * @param {{ base: string, accounts: Array<{ org: string, token: string }> }} document - stored document.
    * @param {string} defaultBase - API origin used when the document names none.
-   * @returns {{
-   *   base: string,
-   *   accounts: Array<{ id: string, org: string, repo: string, hasToken: boolean, base: string }>,
-   * }} the redacted state.
+   * @returns {{ base: string, accounts: Array<{ org: string, hasToken: boolean }> }} the redacted state.
    */
   static publicState(document, defaultBase) {
     const base = document.base.length > 0 ? document.base : defaultBase
     return {
       base,
-      accounts: sortAccounts(document.accounts).map(account => publicAccount(account, {
-        hasToken: account.token.length > 0,
-        base,
-      })),
+      accounts: document.accounts.map(account => publicAccount(account, { hasToken: account.token.length > 0 })),
     }
   }
 }

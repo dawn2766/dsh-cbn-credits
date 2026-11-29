@@ -26,12 +26,8 @@ window.__ModuleLoader__.load({
     const ROUTE = '/__dsh-cbn-credits/api'
     /** Settings section id; its nav row sits right after Account. */
     const SECTION_ID = 'dsh-cbn-credits'
-    /** Account-label grammar, mirroring the Host's credential-key rule. */
-    const LABEL_GRAMMAR = /^[a-z][a-z0-9-]*$/
-    /** `org/repo`, as the Host stores the optional note. */
-    const REPO_GRAMMAR = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
-    /** Longest accepted account label. */
-    const LABEL_MAX = 32
+    /** Organization grammar, mirroring the Host's admission rule. */
+    const ORG_GRAMMAR = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
     /** Keyboard-reachable nodes inside a dialog, in document order. */
     const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
 
@@ -41,26 +37,21 @@ window.__ModuleLoader__.load({
       intro: '多个 CBN 账号的 AI 积分与核时，各账号独立计量。',
       count: '{count} 个账号',
       refresh: '刷新',
-      refreshing: '读取中',
+      refreshing: '读取中…',
       add: '添加账号',
       loading: '读取中…',
       reading: '读取中…',
-      notRead: '尚未读取',
       addTitle: '添加 CBN 账号',
-      addDescription: '只需要 CNB 个人访问令牌。组织由令牌自动识别，账号标签按组织自动生成。',
+      addDescription: '只需要 CNB 个人访问令牌。组织由令牌自动识别，一个组织就是一项额度。',
       editTitle: '编辑账号',
-      editDescription: '正在编辑「{org}」的账号，改动只影响本机记录。',
+      editDescription: '正在编辑「{org}」。改动只影响本机记录。',
       fieldToken: 'CNB 个人访问令牌',
       fieldTokenHint: '在 CNB 的「个人设置 → 访问令牌」创建，只保存在本机凭据库。',
       fieldTokenKeep: '留空则保留当前令牌',
       fieldTokenMissing: '这个账号还没有令牌，请填写一个',
-      fieldLabel: '账号标签',
-      fieldLabelHint: '本机用来区分账号的名字，留空则按组织自动生成。',
-      fieldOrg: '组织标识',
+      fieldOrg: '组织',
       fieldOrgHint: '留空则按令牌自动识别。',
-      fieldRepo: '仓库（可选）',
-      fieldRepoHint: '只作记录，例如 组织/仓库。',
-      advanced: '组织与账号标签',
+      advanced: '手动指定组织',
       pickOrg: '这个令牌可以访问多个组织，请选一个',
       close: '关闭',
       cancel: '取消',
@@ -79,18 +70,12 @@ window.__ModuleLoader__.load({
       ci: 'CI 核时',
       inFlight: '在途',
       inFlightHint: 'CNB 在任务进行中按实际消耗预冻结积分，任务结束后才上报为实际用量。这部分不计入「已用」，结束后会并入。',
-      statusOk: '正常',
-      statusWarn: '偏高',
-      statusDanger: '接近上限',
-      statusPending: '用量在途',
-      statusEmpty: '未开通额度',
       empty: '还没有添加 CBN 账号',
       emptyHint: '添加一个账号后，这里会显示它的 AI 积分已用量与总量。',
       loadFailedTitle: '无法读取账号列表',
       loadFailedHint: '本机服务没有响应，已保存的账号不受影响。',
       retry: '重试',
       asOf: '读取于',
-      stale: '数值已过期',
       errNetwork: '无法连接本机服务',
       errTimeout: '读取超时',
       errForbidden: '令牌无效或无权读取该组织额度',
@@ -100,14 +85,12 @@ window.__ModuleLoader__.load({
       errTokenMissing: '未配置令牌',
       errTokenRequired: '请填写 CNB 个人访问令牌',
       errTokenInvalid: '令牌格式不正确',
-      errIdFormat: '账号标签需以小写字母开头，只能包含小写字母、数字和连字符',
-      errIdTooLong: '账号标签太长',
       errOrgInvalid: '请填写正确的组织标识',
-      errRepoInvalid: '仓库需写成 组织/仓库',
-      errDuplicateId: '该账号标签已存在',
+      errOrgRequired: '请填写组织',
+      errDuplicateOrg: '这个组织已经在列表里',
       errTooMany: '最多支持 {limit} 个账号',
       errAccountNotFound: '账号不存在，请刷新后重试',
-      errOrgUndiscoverable: '这个令牌看不到任何组织，请展开「组织与账号标签」自己填一个',
+      errOrgUndiscoverable: '这个令牌看不到任何组织，请展开「手动指定组织」自己填一个',
       errNoCredentials: '本机没有可用的凭据库，无法保存账号',
       errGeneric: '操作失败，请重试',
     }
@@ -118,26 +101,21 @@ window.__ModuleLoader__.load({
       intro: 'AI credits and core-hours of several CBN accounts, each metered separately.',
       count: '{count} accounts',
       refresh: 'Refresh',
-      refreshing: 'Reading',
+      refreshing: 'Reading…',
       add: 'Add account',
       loading: 'Reading…',
       reading: 'Reading…',
-      notRead: 'Not read yet',
       addTitle: 'Add a CBN account',
-      addDescription: 'Only the CNB personal access token is needed. The organization is detected from it and the label is derived from the organization.',
+      addDescription: 'Only the CNB personal access token is needed. The organization is detected from it, and one organization is one allowance.',
       editTitle: 'Edit account',
-      editDescription: 'Editing the account for "{org}". Changes affect this machine\'s record only.',
+      editDescription: 'Editing "{org}". Changes affect this machine\'s record only.',
       fieldToken: 'CNB personal access token',
       fieldTokenHint: 'Create one under CNB personal settings → access tokens. It is stored only in this machine\'s credential store.',
       fieldTokenKeep: 'Leave blank to keep the current token',
       fieldTokenMissing: 'This account has no token yet — enter one',
-      fieldLabel: 'Account label',
-      fieldLabelHint: 'The name this machine knows the account by; leave blank to derive it from the organization.',
       fieldOrg: 'Organization',
       fieldOrgHint: 'Leave blank to detect it from the token.',
-      fieldRepo: 'Repository (optional)',
-      fieldRepoHint: 'A note only, as org/repo.',
-      advanced: 'Organization and account label',
+      advanced: 'Enter the organization',
       pickOrg: 'This token reaches several organizations. Pick one.',
       close: 'Close',
       cancel: 'Cancel',
@@ -156,18 +134,12 @@ window.__ModuleLoader__.load({
       ci: 'CI core-hours',
       inFlight: 'in flight',
       inFlightHint: 'CNB pre-freezes credits from actual consumption while a task runs and reports them as usage once it ends. They are not counted in Used and join it then.',
-      statusOk: 'healthy',
-      statusWarn: 'high',
-      statusDanger: 'near limit',
-      statusPending: 'usage in flight',
-      statusEmpty: 'no allowance',
       empty: 'No CBN account yet',
       emptyHint: 'Add an account and its AI credit usage and allowance appear here.',
       loadFailedTitle: 'Could not read the account list',
       loadFailedHint: 'The local service did not answer. Saved accounts are unaffected.',
       retry: 'Retry',
       asOf: 'Read at',
-      stale: 'out of date',
       errNetwork: 'Could not reach the local service',
       errTimeout: 'The read timed out',
       errForbidden: "The token is invalid or cannot read this org's allowance",
@@ -177,14 +149,12 @@ window.__ModuleLoader__.load({
       errTokenMissing: 'No token configured',
       errTokenRequired: 'Enter the CNB personal access token',
       errTokenInvalid: 'The token format is not valid',
-      errIdFormat: 'An account label starts with a lowercase letter and uses only lowercase letters, digits and hyphens',
-      errIdTooLong: 'That account label is too long',
       errOrgInvalid: 'Enter a valid organization',
-      errRepoInvalid: 'Write the repository as org/repo',
-      errDuplicateId: 'That account label already exists',
+      errOrgRequired: 'Enter the organization',
+      errDuplicateOrg: 'That organization is already in the list',
       errTooMany: 'At most {limit} accounts',
       errAccountNotFound: 'No such account — refresh and try again',
-      errOrgUndiscoverable: 'This token sees no organization; open "Organization and account label" and enter it',
+      errOrgUndiscoverable: 'This token sees no organization; open "Enter the organization" and type it',
       errNoCredentials: 'This machine has no credential store, so accounts cannot be saved',
       errGeneric: 'The operation did not complete. Please try again.',
     }
@@ -193,17 +163,19 @@ window.__ModuleLoader__.load({
 .cbcr-page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
   max-width: 760px;
   color: var(--dsw-alias-label-primary);
 }
-.cbcr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.cbcr-headCopy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cbcr-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cbcr-title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .cbcr-intro { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-headActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cbcr-count { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+/* The count and the two actions share one row of their own: the title block
+   keeps the full width, so nothing crowds it. */
+.cbcr-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 36px; }
+.cbcr-count { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
+.cbcr-toolbarActions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .cbcr-banner { display: flex; align-items: center; gap: 10px; color: var(--dsw-alias-state-error-primary); font-size: 13px; line-height: 20px; }
 .cbcr-cards { display: flex; flex-direction: column; gap: 10px; }
 .cbcr-card {
@@ -215,25 +187,12 @@ window.__ModuleLoader__.load({
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-alias-settings-card-fill);
 }
-.cbcr-cardHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 28px; }
-.cbcr-identity { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-.cbcr-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin-top: 7px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-state-idle-primary);
-}
-.cbcr-dot[data-tone="ok"] { background: var(--dsw-alias-state-success-primary); }
-.cbcr-dot[data-tone="warn"] { background: var(--dsw-alias-state-warn-primary); }
-.cbcr-dot[data-tone="danger"] { background: var(--dsw-alias-state-error-primary); }
-.cbcr-identityCopy { display: flex; flex-direction: column; min-width: 0; }
+.cbcr-cardHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
 .cbcr-name { font-size: 14px; line-height: 22px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cbcr-status { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-statusError { color: var(--dsw-alias-state-error-primary); }
 .cbcr-cardActions { display: flex; align-items: center; gap: 4px; flex: none; }
+.cbcr-cardBody { display: flex; flex-direction: column; gap: 10px; }
+.cbcr-cardError { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-state-error-primary); }
+.cbcr-cardLoading { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-amount { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .cbcr-amountLabel { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-amountMain { font-size: 18px; line-height: 26px; font-weight: 510; }
@@ -387,8 +346,6 @@ window.__ModuleLoader__.load({
 .cbcr-modalBody { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 24px; }
 .cbcr-modalFoot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 24px; }
 .cbcr-form { display: flex; flex-direction: column; gap: 14px; }
-.cbcr-formGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
-.cbcr-span { grid-column: 1 / -1; }
 .cbcr-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cbcr-fieldLabel { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 .cbcr-input {
@@ -473,29 +430,24 @@ window.__ModuleLoader__.load({
       'token-missing': 'errTokenMissing',
       'token-required': 'errTokenRequired',
       'token-invalid': 'errTokenInvalid',
-      'id-format': 'errIdFormat',
-      'id-too-long': 'errIdTooLong',
       'org-invalid': 'errOrgInvalid',
-      'org-missing': 'errOrgInvalid',
-      'repo-invalid': 'errRepoInvalid',
-      'duplicate-id': 'errDuplicateId',
+      'org-missing': 'errOrgRequired',
+      'duplicate-org': 'errDuplicateOrg',
       'too-many-accounts': 'errTooMany',
       'account-not-found': 'errAccountNotFound',
       'org-undiscoverable': 'errOrgUndiscoverable',
       'org-ambiguous': 'pickOrg',
       'no-credentials': 'errNoCredentials',
+      'internal': 'errGeneric',
     }
 
     /** Every failure the Host can report that names a form field. */
     const FIELD_OF_CODE = {
       'token-required': 'token',
       'token-invalid': 'token',
-      'id-format': 'id',
-      'id-too-long': 'id',
-      'duplicate-id': 'id',
       'org-invalid': 'org',
       'org-missing': 'org',
-      'repo-invalid': 'repo',
+      'duplicate-org': 'org',
     }
 
     /**
@@ -543,11 +495,12 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The colour of the usage bar. This is the bar's fill only — the page names
+     * no status in words, so a reading is reported, not judged.
      * @param {number} percent - usage share.
-     * @returns {'ok' | 'warn' | 'danger'} the traffic-light tone.
+     * @returns {'ok' | 'warn' | 'danger'} the bar's tone.
      */
     function tone(percent) {
-      if (!(percent > 0)) return 'ok'
       if (percent >= 85) return 'danger'
       if (percent >= 60) return 'warn'
       return 'ok'
@@ -583,22 +536,6 @@ window.__ModuleLoader__.load({
         return t('errTooMany').replace('{limit}', String(body.limit))
       }
       return t(key)
-    }
-
-    /**
-     * The label the Host would derive from an organization, mirrored here so a
-     * card can stay quiet about a label that carries no information.
-     * @param {string} org - the organization slug.
-     * @returns {string} the derived label, or `''`.
-     */
-    function derivedLabel(org) {
-      const base = String(org ?? '')
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-')
-        .replace(/^-+|-+$/g, '')
-        .slice(0, LABEL_MAX)
-      if (base.length === 0) return ''
-      return /^[a-z]/.test(base) ? base : `a-${base}`.slice(0, LABEL_MAX)
     }
 
     /** The chevron of a disclosure toggle. */
@@ -716,44 +653,27 @@ window.__ModuleLoader__.load({
       ), document.body)
     }
 
-    /** One account's quota card. */
+    /**
+     * One account's quota card.
+     *
+     * The card reports; it does not judge. There is no status word: a percentage
+     * and a bar say how much of the allowance is gone, and a word would only
+     * repeat them. The three states that are not readings — in flight, reading,
+     * failed — are said plainly where the numbers would be.
+     */
     function AccountCard({ account, result, reading, busy, t, onEdit, onRemove, onRetry }) {
       const snapshot = result?.ok === true ? result.snapshot : undefined
       const credits = snapshot?.credits
       const percent = credits?.percent ?? 0
       const failed = result !== undefined && result.ok !== true
-      const empty = snapshot !== undefined && !(credits.total > 0)
-      // CNB reports unsettled charges apart from the settled total. A reading
-      // that has in-flight credits but no settled ones is not "healthy 0%": it
-      // means the usage has not been billed yet, and saying so prevents the
-      // card from looking broken on a freshly created account.
-      const pending = snapshot !== undefined && !empty && !(credits.used > 0) && credits.freeze > 0
-      const status = (() => {
-        if (reading) return { text: t('reading'), tone: 'idle' }
-        if (failed) return { text: errorText(t, result), tone: 'danger' }
-        if (snapshot === undefined) return { text: t('notRead'), tone: 'idle' }
-        if (empty) return { text: t('statusEmpty'), tone: 'idle' }
-        if (pending) return { text: t('statusPending'), tone: 'idle' }
-        return { text: t(tone(percent) === 'danger' ? 'statusDanger' : tone(percent) === 'warn' ? 'statusWarn' : 'statusOk'), tone: tone(percent) }
-      })()
-      const name = account.org || account.id
-      return div('cbcr-card', { 'data-account': account.id },
+      return div('cbcr-card', { 'data-org': account.org },
         div('cbcr-cardHead', null,
-          div('cbcr-identity', null,
-            h('span', { className: 'cbcr-dot', 'data-tone': status.tone, role: 'img', 'aria-label': status.text }),
-            div('cbcr-identityCopy', null,
-              h('span', { className: 'cbcr-name', title: name }, name),
-              h('span', {
-                className: failed ? 'cbcr-status cbcr-statusError' : 'cbcr-status',
-                role: failed ? 'alert' : 'status',
-              }, status.text),
-            ),
-          ),
+          h('span', { className: 'cbcr-name', title: account.org }, account.org),
           div('cbcr-cardActions', null,
             failed
               ? h('button', {
                   type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
-                  disabled: busy || reading, onClick: event => onRetry(account.id, event.currentTarget),
+                  disabled: busy, onClick: event => onRetry(account.org, event.currentTarget),
                 }, t('retry'))
               : null,
             h('button', {
@@ -766,60 +686,56 @@ window.__ModuleLoader__.load({
             }, t('remove')),
           ),
         ),
-        snapshot !== undefined && !empty
-          ? div('cbcr-amount', null,
-              h('span', { className: 'cbcr-amountLabel' }, t('used')),
-              h('span', { className: 'cbcr-amountMain' }, amount(credits.used)),
-              h('span', { className: 'cbcr-amountOf' }, `/ ${amount(credits.total)}`),
-              h('span', { className: 'cbcr-amountOf' }, `· ${amount(credits.remaining)} ${t('remaining')}`),
-            )
-          : null,
-        snapshot !== undefined && !empty
-          ? div('cbcr-meterRow', null,
-              div('cbcr-meter', {
-                role: 'progressbar',
-                'aria-valuenow': Math.round(Math.min(100, Math.max(0, percent))),
-                'aria-valuemin': 0,
-                'aria-valuemax': 100,
-                'aria-valuetext': t('percent').replace('{value}', percent.toFixed(1)),
-                'aria-label': `${name} ${t('credits')}`,
-              },
-                h('div', {
-                  className: 'cbcr-meterFill', 'data-tone': tone(percent),
-                  style: { width: `${Math.min(100, Math.max(percent > 0 ? 1 : 0, percent))}%` },
-                }),
-              ),
-              h('span', { className: 'cbcr-meterPct' }, t('percent').replace('{value}', percent.toFixed(1))),
-            )
-          : null,
-        div('cbcr-meta', null,
-          div('cbcr-metaGroup', null,
-            snapshot !== undefined && !empty
-              ? h('span', null, `${t('dev')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.dev.used)} / ${amount(snapshot.dev.total)}`))
-              : null,
-            snapshot !== undefined && snapshot.ci.total > 0
-              ? h('span', null, `${t('ci')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.ci.used)} / ${amount(snapshot.ci.total)}`))
-              : null,
-            snapshot !== undefined && credits.freeze > 0
-              ? h('span', { title: t('inFlightHint') },
-                  t('inFlight'),
-                  ' ',
-                  h('span', { className: 'cbcr-metaVal' }, amount(credits.freeze)),
-                )
-              : null,
-            // The label is only worth a row when it says something the
-            // organization does not already say; a derived one is noise.
-            account.id !== derivedLabel(account.org)
-              ? h('span', null, `${t('fieldLabel')} `, h('span', { className: 'cbcr-metaVal' }, account.id))
-              : null,
-          ),
-          // `result.readAt` is written once per read, so this label changes only
-          // when a read lands — not on every re-render.
-          snapshot !== undefined
-            ? h('span', null, `${t('asOf')} ${clock(result.readAt)}`)
-            : result !== undefined && result.readAt !== undefined
-              ? h('span', null, `${t('asOf')} ${clock(result.readAt)} · ${t('stale')}`)
-              : null,
+        div('cbcr-cardBody', null,
+          failed
+            ? h('p', { className: 'cbcr-cardError', role: 'alert' }, errorText(t, result))
+            : snapshot === undefined
+              ? h('p', { className: 'cbcr-cardLoading' }, t(reading ? 'reading' : 'loading'))
+              : [
+                  div('cbcr-amount', { key: 'amount' },
+                    h('span', { className: 'cbcr-amountLabel' }, t('used')),
+                    h('span', { className: 'cbcr-amountMain' }, amount(credits.used)),
+                    h('span', { className: 'cbcr-amountOf' }, `/ ${amount(credits.total)}`),
+                    h('span', { className: 'cbcr-amountOf' }, `· ${amount(credits.remaining)} ${t('remaining')}`),
+                  ),
+                  credits.total > 0
+                    ? div('cbcr-meterRow', { key: 'meter' },
+                        div('cbcr-meter', {
+                          role: 'progressbar',
+                          'aria-valuenow': Math.round(Math.min(100, Math.max(0, percent))),
+                          'aria-valuemin': 0,
+                          'aria-valuemax': 100,
+                          'aria-valuetext': t('percent').replace('{value}', percent.toFixed(1)),
+                          'aria-label': `${account.org} ${t('credits')}`,
+                        },
+                          h('div', {
+                            className: 'cbcr-meterFill', 'data-tone': tone(percent),
+                            style: { width: `${Math.min(100, Math.max(percent > 0 ? 1 : 0, percent))}%` },
+                          }),
+                        ),
+                        h('span', { className: 'cbcr-meterPct' }, t('percent').replace('{value}', percent.toFixed(1))),
+                      )
+                    : null,
+                  div('cbcr-meta', { key: 'meta' },
+                    div('cbcr-metaGroup', null,
+                      h('span', null, `${t('dev')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.dev.used)} / ${amount(snapshot.dev.total)}`)),
+                      snapshot.ci.total > 0
+                        ? h('span', null, `${t('ci')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.ci.used)} / ${amount(snapshot.ci.total)}`))
+                        : null,
+                      credits.freeze > 0
+                        ? h('span', { title: t('inFlightHint') },
+                            `${t('inFlight')} `,
+                            h('span', { className: 'cbcr-metaVal' }, amount(credits.freeze)),
+                          )
+                        : null,
+                    ),
+                    // `readAt` is written once per read, so this label changes
+                    // only when a read lands — not on every re-render.
+                    typeof result.readAt === 'number'
+                      ? h('span', null, `${t('asOf')} ${clock(result.readAt)}`)
+                      : null,
+                  ),
+                ],
         ),
       )
     }
@@ -828,36 +744,22 @@ window.__ModuleLoader__.load({
      * The add/edit dialog.
      *
      * A new account needs a token and nothing else: the Host detects the
-     * organization and derives the label. The explicit fields stay behind a
-     * disclosure for the cases that need them, and Save stays disabled until
-     * something actually changed — the shipped Settings forms do the same.
+     * organization. The explicit organization field stays behind a disclosure
+     * for the two cases that need it — a token that reaches several
+     * organizations, and one that sees none. Save stays disabled until
+     * something actually changed, as the shipped Settings forms do.
      */
-    function AccountForm({ mode, account, accounts, busy, error, orgChoices, onSubmit, onCancel, restoreTo, t }) {
+    function AccountForm({ mode, account, busy, error, orgChoices, onSubmit, onCancel, restoreTo, t }) {
       const editing = mode === 'edit'
       const initial = React.useRef(undefined)
-      if (initial.current === undefined) {
-        initial.current = {
-          id: editing ? account.id : '',
-          org: editing ? account.org : '',
-          repo: editing ? account.repo : '',
-        }
-      }
-      const [id, setId] = React.useState(initial.current.id)
+      if (initial.current === undefined) initial.current = { org: editing ? account.org : '' }
       const [org, setOrg] = React.useState(initial.current.org)
-      const [repo, setRepo] = React.useState(initial.current.repo)
       const [token, setToken] = React.useState('')
       const [advanced, setAdvanced] = React.useState(false)
       const tokenRef = React.useRef(null)
-      const refs = {
-        id: React.useRef(null),
-        org: React.useRef(null),
-        repo: React.useRef(null),
-      }
+      const orgRef = React.useRef(null)
       const formId = React.useId()
-      const changed = token.trim().length > 0
-        || id.trim() !== initial.current.id
-        || org.trim() !== initial.current.org
-        || repo.trim() !== initial.current.repo
+      const changed = token.trim().length > 0 || org.trim() !== initial.current.org
       const [localError, setLocalError] = React.useState(undefined)
       const fieldError = error?.field === undefined
         ? undefined
@@ -869,34 +771,25 @@ window.__ModuleLoader__.load({
       const refuse = (field, message) => {
         setLocalError({ field, message })
         if (field === 'token') tokenRef.current?.focus?.()
-        else refs[field]?.current?.focus?.()
+        else orgRef.current?.focus?.()
       }
 
       const submit = event => {
         event.preventDefault()
         const trimmedToken = token.trim()
-        const trimmedId = id.trim()
         const trimmedOrg = org.trim()
-        const trimmedRepo = repo.trim()
         if (trimmedToken.length === 0) {
           // Creating needs a token; so does an account that never got one, or
           // the edit would silently save a tokenless record that cannot read.
           if (!editing) { refuse('token', t('errTokenRequired')); return }
           if (!account.hasToken) { refuse('token', t('fieldTokenMissing')); return }
         }
-        if (trimmedId.length > 0 && !LABEL_GRAMMAR.test(trimmedId)) { refuse('id', t('errIdFormat')); return }
-        if (trimmedId.length > 0 && accounts.some(entry => entry.id === trimmedId && (!editing || entry.id !== account.id))) {
-          refuse('id', t('errDuplicateId'))
-          return
-        }
-        if (trimmedRepo.length > 0 && !REPO_GRAMMAR.test(trimmedRepo)) { refuse('repo', t('errRepoInvalid')); return }
+        if (trimmedOrg.length > 0 && !ORG_GRAMMAR.test(trimmedOrg)) { refuse('org', t('errOrgInvalid')); return }
         setLocalError(undefined)
         onSubmit({
-          id: trimmedId,
           org: trimmedOrg,
-          repo: trimmedRepo,
           token: trimmedToken,
-          ...(editing ? { replaces: account.id } : {}),
+          ...(editing ? { replaces: account.org } : {}),
         })
       }
 
@@ -923,9 +816,7 @@ window.__ModuleLoader__.load({
 
       return h(Modal, {
         title: t(editing ? 'editTitle' : 'addTitle'),
-        description: editing
-          ? t('editDescription').replace('{org}', account.org || account.id)
-          : t('addDescription'),
+        description: editing ? t('editDescription').replace('{org}', account.org) : t('addDescription'),
         onClose: onCancel,
         busy,
         restoreTo,
@@ -944,21 +835,17 @@ window.__ModuleLoader__.load({
       },
         h('form', { className: 'cbcr-form', id: formId, onSubmit: submit, noValidate: true },
           generalError === undefined ? null : h('p', { className: 'cbcr-formError', role: 'alert' }, generalError),
-          div('cbcr-formGrid', null,
-            div('cbcr-span', null,
-              field('token', t('fieldToken'), editing
-                ? (account.hasToken ? t('fieldTokenKeep') : t('fieldTokenMissing'))
-                : t('fieldTokenHint'), {
-                value: token,
-                type: 'password',
-                autoComplete: 'new-password',
-                required: !editing,
-                ref: tokenRef,
-                'data-modal-autofocus': true,
-                onChange: event => { setToken(event.target.value); setLocalError(undefined) },
-              }),
-            ),
-          ),
+          field('token', t('fieldToken'), editing
+            ? (account.hasToken ? t('fieldTokenKeep') : t('fieldTokenMissing'))
+            : t('fieldTokenHint'), {
+            value: token,
+            type: 'password',
+            autoComplete: 'new-password',
+            required: !editing,
+            ref: tokenRef,
+            'data-modal-autofocus': true,
+            onChange: event => { setToken(event.target.value); setLocalError(undefined) },
+          }),
           orgChoices !== undefined && orgChoices.length > 1
             ? h('div', { className: 'cbcr-field' },
                 h('span', { className: 'cbcr-fieldLabel' }, t('pickOrg')),
@@ -980,24 +867,12 @@ window.__ModuleLoader__.load({
             onClick: () => setAdvanced(value => !value),
           }, h(Chevron), t('advanced')),
           advanced
-            ? div('cbcr-formGrid', { id: `${NS}-advanced` },
+            ? div('cbcr-field', { id: `${NS}-advanced` },
                 field('org', t('fieldOrg'), t('fieldOrgHint'), {
                   value: org, spellCheck: false, autoComplete: 'off',
-                  ref: refs.org,
+                  ref: orgRef,
                   onChange: event => { setOrg(event.target.value); setLocalError(undefined) },
                 }),
-                field('id', t('fieldLabel'), t('fieldLabelHint'), {
-                  value: id, spellCheck: false, autoComplete: 'off', maxLength: LABEL_MAX,
-                  ref: refs.id,
-                  onChange: event => { setId(event.target.value); setLocalError(undefined) },
-                }),
-                div('cbcr-span', null,
-                  field('repo', t('fieldRepo'), t('fieldRepoHint'), {
-                    value: repo, spellCheck: false, autoComplete: 'off',
-                    ref: refs.repo,
-                    onChange: event => { setRepo(event.target.value); setLocalError(undefined) },
-                  }),
-                ),
               )
             : null,
         ),
@@ -1006,9 +881,8 @@ window.__ModuleLoader__.load({
 
     /** The remove confirmation: title, consequence, Cancel/Remove. */
     function RemoveDialog({ account, busy, error, onConfirm, onClose, restoreTo, t }) {
-      const name = account.org || account.id
       return h(Modal, {
-        title: t('removeTitle').replace('{org}', name),
+        title: t('removeTitle').replace('{org}', account.org),
         description: t('removeDescription'),
         onClose,
         busy,
@@ -1032,8 +906,9 @@ window.__ModuleLoader__.load({
       // `undefined` = the first read has not settled; `false` = it failed.
       const [loaded, setLoaded] = React.useState(undefined)
       const [accounts, setAccounts] = React.useState([])
+      // Keyed by organization, the account's identity.
       const [results, setResults] = React.useState({})
-      // '' | '*' (the whole page) | one account id.
+      // '' | '*' (the whole page) | one organization.
       const [reading, setReading] = React.useState('')
       // A read that failed after the page had a list; the cards keep their last
       // reading and this line says the numbers are not current.
@@ -1052,38 +927,36 @@ window.__ModuleLoader__.load({
       /** The control that opened the current dialog, so focus goes back to it. */
       const openerRef = React.useRef(null)
 
-      const isReading = id => reading === '*' || reading === id
-
       /** Apply one read response to the page. */
       const applyRead = React.useCallback((body, only) => {
         if (Array.isArray(body.accounts)) setAccounts(body.accounts)
         const readAt = typeof body.readAt === 'number' ? body.readAt : Date.now()
         setResults(current => {
           const next = only === undefined ? {} : { ...current }
-          for (const item of body.results ?? []) next[item.id] = { ...item, readAt }
+          for (const item of body.results ?? []) next[item.org] = { ...item, readAt }
           return next
         })
       }, [])
 
       /**
        * Read the account list and its quota in one call.
-       * @param {string} [only] - one account id, or every account.
+       * @param {string} [only] - one organization, or every account.
        */
       const read = React.useCallback(async only => {
         const mine = generation.current + 1
         generation.current = mine
         setReading(only === undefined ? '*' : only)
         try {
-          const body = await callHost({ op: 'read', ...(only === undefined ? {} : { id: only }) })
+          const body = await callHost({ op: 'read', ...(only === undefined ? {} : { org: only }) })
           if (generation.current !== mine) return
           if (body.ok !== true) {
             // A failed read is a terminal state for the cards it covered, not a
             // silent no-op: name it, and stop claiming those cards are reading.
             const code = body.code ?? body.error ?? 'network'
-            const targets = only === undefined ? accountsRef.current.map(entry => entry.id) : [only]
+            const targets = only === undefined ? accountsRef.current.map(entry => entry.org) : [only]
             setResults(current => {
               const next = { ...current }
-              for (const id of targets) next[id] = { ok: false, code, readAt: Date.now() }
+              for (const org of targets) next[org] = { ok: false, code, readAt: Date.now() }
               return next
             })
             // A page-wide failure gets the page-level line; a single-card retry
@@ -1163,13 +1036,13 @@ window.__ModuleLoader__.load({
         setSurface(undefined)
         setOrgChoices(undefined)
         setAccounts(body.accounts)
-        if (typeof body.id === 'string' && body.id.length > 0) void read(body.id)
+        if (typeof body.org === 'string' && body.org.length > 0) void read(body.org)
       }
 
       const remove = async account => {
         setSaving(true)
         setFormError(undefined)
-        const body = await callHost({ op: 'remove', id: account.id })
+        const body = await callHost({ op: 'remove', org: account.org })
         setSaving(false)
         if (body.ok !== true) {
           setFormError({ code: body.code ?? body.error })
@@ -1179,47 +1052,37 @@ window.__ModuleLoader__.load({
         setAccounts(body.accounts)
         setResults(current => {
           const next = { ...current }
-          delete next[account.id]
+          delete next[account.org]
           return next
         })
       }
 
-      /** The page header, the same in every state. */
-      const head = () => div('cbcr-head', null,
-        div('cbcr-headCopy', null,
-          h('h2', { className: 'cbcr-title' }, t('title')),
-          h('p', { className: 'cbcr-intro' }, t('intro')),
-        ),
-        div('cbcr-headActions', null,
-          loaded === true && accounts.length > 0
-            ? h('span', { className: 'cbcr-count' }, t('count').replace('{count}', String(accounts.length)))
-            : null,
-          loaded === true
-            ? h('button', {
-                type: 'button', className: 'cbcr-btn', disabled: reading !== '',
-                onClick: () => { void read(undefined) },
-              }, t(reading === '*' ? 'refreshing' : 'refresh'))
-            : null,
-          loaded === true
-            ? h('button', {
-                type: 'button', className: 'cbcr-btn cbcr-btnPrimary',
-                disabled: saving, onClick: event => open({ kind: 'add' }, event.currentTarget),
-              }, t('add'))
-            : null,
-        ),
+      /**
+       * The page-level add control. The empty state and the toolbar both use it,
+       * so the two never drift apart.
+       * @param {string} className - button classes.
+       * @returns {React.ReactElement} the button.
+       */
+      const addButton = className => h('button', {
+        type: 'button', className, disabled: saving,
+        onClick: event => open({ kind: 'add' }, event.currentTarget),
+      }, t('add'))
+
+      /** Title and intro: the same in every state, on their own row. */
+      const head = div('cbcr-head', null,
+        h('h2', { className: 'cbcr-title' }, t('title')),
+        h('p', { className: 'cbcr-intro' }, t('intro')),
       )
 
-      const page = children => div('cbcr-page', { role: 'region', 'aria-label': t('nav') }, head(), ...children)
+      const page = children => div('cbcr-page', { role: 'region', 'aria-label': t('nav') }, head, ...children)
 
       if (loaded === undefined) {
-        return page([
-          div('cbcr-empty', null, div('cbcr-emptyHint', { role: 'status' }, t('loading'))),
-        ])
+        return page([div('cbcr-empty', { key: 'loading' }, div('cbcr-emptyHint', { role: 'status' }, t('loading')))])
       }
 
       if (loaded === false) {
         return page([
-          div('cbcr-empty', null,
+          div('cbcr-empty', { key: 'failed' },
             div('cbcr-emptyTitle', { role: 'alert' }, t('loadFailedTitle')),
             div('cbcr-emptyHint', null, t('loadFailedHint')),
             div('cbcr-emptyAction', null,
@@ -1236,31 +1099,45 @@ window.__ModuleLoader__.load({
       return page([
         banner === undefined
           ? null
-          : h('div', { className: 'cbcr-banner', role: 'alert' }, errorText(t, { code: banner })),
+          : h('div', { className: 'cbcr-banner', key: 'banner', role: 'alert' }, errorText(t, { code: banner })),
         accounts.length === 0
-          ? div('cbcr-empty', null,
+          ? div('cbcr-empty', { key: 'empty' },
               div('cbcr-emptyTitle', null, t('empty')),
               div('cbcr-emptyHint', null, t('emptyHint')),
+              div('cbcr-emptyAction', null,
+                addButton('cbcr-btn cbcr-btnPrimary'),
+              ),
             )
-          : div('cbcr-cards', null,
-              accounts.map(account => h(AccountCard, {
-                key: account.id,
-                account,
-                result: results[account.id],
-                reading: isReading(account.id),
-                busy: saving,
-                t,
-                onRetry: id => { void read(id) },
-                onEdit: (target, opener) => open({ kind: 'edit', account: target }, opener),
-                onRemove: (target, opener) => open({ kind: 'remove', account: target }, opener),
-              })),
-            ),
+          : [
+              div('cbcr-toolbar', { key: 'toolbar' },
+                h('span', { className: 'cbcr-count' }, t('count').replace('{count}', String(accounts.length))),
+                div('cbcr-toolbarActions', null,
+                  h('button', {
+                    type: 'button', className: 'cbcr-btn', disabled: reading !== '',
+                    onClick: () => { void read(undefined) },
+                  }, t(reading === '*' ? 'refreshing' : 'refresh')),
+                  addButton('cbcr-btn cbcr-btnPrimary'),
+                ),
+              ),
+              div('cbcr-cards', { key: 'cards' },
+                accounts.map(account => h(AccountCard, {
+                  key: account.org,
+                  account,
+                  result: results[account.org],
+                  reading: reading === '*' || reading === account.org,
+                  busy: saving,
+                  t,
+                  onRetry: org => { void read(org) },
+                  onEdit: (target, opener) => open({ kind: 'edit', account: target }, opener),
+                  onRemove: (target, opener) => open({ kind: 'remove', account: target }, opener),
+                })),
+              ),
+            ],
         surface?.kind === 'add' || surface?.kind === 'edit'
           ? h(AccountForm, {
-              key: surface.kind === 'add' ? 'add' : surface.account.id,
+              key: surface.kind === 'add' ? 'add' : surface.account.org,
               mode: surface.kind,
               account: surface.account,
-              accounts,
               busy: saving,
               error: formError,
               orgChoices,
@@ -1272,7 +1149,7 @@ window.__ModuleLoader__.load({
           : null,
         surface?.kind === 'remove'
           ? h(RemoveDialog, {
-              key: surface.account.id,
+              key: surface.account.org,
               account: surface.account,
               busy: saving,
               error: formError,
@@ -1282,7 +1159,7 @@ window.__ModuleLoader__.load({
               t,
             })
           : null,
-        h('span', { className: 'cbcr-sr', 'aria-live': 'polite' }, reading === '*' ? t('reading') : ''),
+        h('span', { className: 'cbcr-sr', key: 'live', 'aria-live': 'polite' }, reading === '*' ? t('reading') : ''),
       ])
     }
 

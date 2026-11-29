@@ -3,9 +3,10 @@
  * into something the browser may see. Secrets (the CNB personal access token)
  * never leave the Host.
  *
- * An account id is also the credential-record id, so it must satisfy the
- * credential seam's segment grammar (`[a-z][a-z0-9-]*`). Refusing an invalid id
- * here keeps a bad edit from becoming a crash deeper in the record store.
+ * An account *is* a CNB organization: the allowance is metered per organization,
+ * so the slug is the identity and the only thing that can tell two accounts
+ * apart. There is deliberately no local label and no repository note — both
+ * would be extra fields the quota read never uses.
  *
  * Failures carry a stable `code`; the page owns the wording, so one Host can
  * serve every locale without hard-coding a sentence.
@@ -13,20 +14,11 @@
  * @module dsh-cbn-credits/accounts
  */
 
-/** Record-key grammar for one account id (a credential-key segment). */
-const ACCOUNT_ID = /^[a-z][a-z0-9-]*$/
-
 /** A CNB organization slug as it appears in an `org/repo` path. */
 const ORG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
-/** A `org/repo` pair. */
-const REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
-
 /** A CNB personal access token as this plugin accepts it. */
 const TOKEN = /^[A-Za-z0-9_-]{8,512}$/
-
-/** Longest accepted id, so a display name stays a label and not a paragraph. */
-export const ACCOUNT_ID_MAX = 32
 
 /**
  * Stable refusal codes for {@link validateAccount}. The page maps each to
@@ -34,12 +26,9 @@ export const ACCOUNT_ID_MAX = 32
  * @type {Readonly<Record<string, string>>}
  */
 export const ACCOUNT_ERRORS = Object.freeze({
-  ID_FORMAT: 'id-format',
-  ID_TOO_LONG: 'id-too-long',
   ORG_INVALID: 'org-invalid',
   TOKEN_REQUIRED: 'token-required',
   TOKEN_INVALID: 'token-invalid',
-  REPO_INVALID: 'repo-invalid',
 })
 
 /** A validated account edit refused by {@link validateAccount}. */
@@ -64,45 +53,33 @@ export class AccountError extends Error {
 export const text = value => (typeof value === 'string' ? value.trim() : '')
 
 /**
- * Derive a display id from an organization slug: lowercase, and only the
- * characters the id grammar allows. An org whose derived id starts with a digit
- * gets a letter prefix so the result is always accepted.
- * @param {string} org - the organization slug.
- * @returns {string} a valid, best-effort account id.
+ * Whether two organization slugs name the same account. CNB slugs are written
+ * in mixed case in paths but never differ only by case, so an edit that retypes
+ * `Dawn2766` as `dawn2766` must not create a second row.
+ * @param {unknown} a - one slug.
+ * @param {unknown} b - the other slug.
+ * @returns {boolean} whether they are the same account; `false` unless both name one.
  */
-export function deriveId(org) {
-  const base = text(org)
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, ACCOUNT_ID_MAX)
-  if (base.length === 0) return ''
-  return /^[a-z]/.test(base) ? base : `a-${base}`.slice(0, ACCOUNT_ID_MAX)
+export function sameOrg(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false
+  if (a.length === 0 || b.length === 0) return false
+  return a.toLowerCase() === b.toLowerCase()
 }
 
 /**
  * Validate one account as the Settings page submits it.
  *
- * Only the token is strictly required to create an account: the organization
- * is discovered from the token, and the id is derived from the organization.
- * Both may still be given explicitly, and an edit inherits whatever it omits.
+ * Only the token is strictly required to create an account: the organization is
+ * discovered from the token. It may still be given explicitly (a token that sees
+ * no groups, or one that reaches several), and an edit inherits whatever it
+ * omits.
  *
- * @param {{
- *   id?: unknown,
- *   org?: unknown,
- *   token?: unknown,
- *   repo?: unknown,
- * }} input - the submitted fields.
+ * @param {{ org?: unknown, token?: unknown }} input - the submitted fields.
  * @param {{ requireToken: boolean }} options - whether a token must be present (create) or may be inherited (update).
- * @returns {{ id: string, org: string, token: string, repo: string }} the normalized account; `id`/`org` may be `''` when omitted, which the caller resolves.
+ * @returns {{ org: string, token: string }} the normalized account; `org` may be `''` when omitted, which the caller resolves.
  * @throws {AccountError} when a supplied field is malformed, or a required one is absent.
  */
 export function validateAccount(input, { requireToken }) {
-  const rawId = text(input?.id)
-  if (rawId.length > 0) {
-    if (!ACCOUNT_ID.test(rawId)) throw new AccountError(ACCOUNT_ERRORS.ID_FORMAT, 'id')
-    if (rawId.length > ACCOUNT_ID_MAX) throw new AccountError(ACCOUNT_ERRORS.ID_TOO_LONG, 'id')
-  }
   const org = text(input?.org)
   if (org.length > 0 && !ORG.test(org)) throw new AccountError(ACCOUNT_ERRORS.ORG_INVALID, 'org')
   const token = text(input?.token)
@@ -111,58 +88,47 @@ export function validateAccount(input, { requireToken }) {
   } else if (!TOKEN.test(token)) {
     throw new AccountError(ACCOUNT_ERRORS.TOKEN_INVALID, 'token')
   }
-  const repo = text(input?.repo)
-  if (repo.length > 0 && !REPO.test(repo)) throw new AccountError(ACCOUNT_ERRORS.REPO_INVALID, 'repo')
-  return { id: rawId, org, token, repo }
+  return { org, token }
 }
 
 /**
  * The browser-safe view of one account. The token is replaced by a boolean so
  * a page can say "configured" without ever holding the secret.
- * @param {{ id: string, org: string, repo?: string }} account - one stored account.
- * @param {{ hasToken: boolean, base?: string }} state - credential state read at call time.
- * @returns {{
- *   id: string,
- *   org: string,
- *   repo: string,
- *   hasToken: boolean,
- *   base: string,
- * }} the redacted account.
+ * @param {{ org: string }} account - one stored account.
+ * @param {{ hasToken: boolean }} state - credential state read at call time.
+ * @returns {{ org: string, hasToken: boolean }} the redacted account.
  */
 export function publicAccount(account, state) {
   return {
-    id: account.id,
     org: account.org,
-    repo: typeof account.repo === 'string' ? account.repo : '',
     hasToken: state.hasToken === true,
-    base: typeof state.base === 'string' ? state.base : '',
   }
 }
 
 /**
- * Order accounts by organization, then id.
+ * Order accounts by organization, the account's identity.
  *
- * The organization is the account's real identity — the id is only a local
- * label — so sorting by it keeps the list stable and meaningful even when a
- * label says nothing about which CBN account it points at. Comparison is
- * case-insensitive so `Dawn2766` and `dawn2766` do not sort apart, with the id
- * breaking ties.
- * @param {Array<{ id: string, org?: string }>} accounts - stored accounts.
- * @returns {Array<{ id: string, org?: string }>} a new, sorted array.
+ * Comparison is case-insensitive so `Dawn2766` and `dawn2766` do not sort
+ * apart; the stored list holds each organization once, so the exact-string
+ * tie-break only makes the order independent of insertion order.
+ * @param {Array<{ org: string }>} accounts - stored accounts.
+ * @returns {Array<{ org: string }>} a new, sorted array.
  */
 export function sortAccounts(accounts) {
-  const key = value => (typeof value === 'string' ? value.toLowerCase() : '')
+  const fold = account => (typeof account.org === 'string' ? account.org.toLowerCase() : '')
   return [...accounts].sort((a, b) => {
-    const byOrg = key(a.org) < key(b.org) ? -1 : key(a.org) > key(b.org) ? 1 : 0
-    if (byOrg !== 0) return byOrg
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+    const left = fold(a)
+    const right = fold(b)
+    if (left !== right) return left < right ? -1 : 1
+    return a.org < b.org ? -1 : a.org > b.org ? 1 : 0
   })
 }
 
 /**
- * Normalize a stored account list into the shape the client reads.
+ * Normalize a stored account list, dropping anything unreadable and any
+ * organization that appears twice.
  * @param {unknown} raw - whatever the record held.
- * @returns {Array<{ id: string, org: string, repo: string }>} valid entries only.
+ * @returns {Array<{ org: string }>} valid entries only.
  */
 export function readAccountList(raw) {
   if (!Array.isArray(raw)) return []
@@ -170,11 +136,12 @@ export function readAccountList(raw) {
   const accounts = []
   for (const entry of raw) {
     if (entry === null || typeof entry !== 'object') continue
-    const id = text(entry.id)
     const org = text(entry.org)
-    if (!ACCOUNT_ID.test(id) || !ORG.test(org) || seen.has(id)) continue
-    seen.add(id)
-    accounts.push({ id, org, repo: text(entry.repo) })
+    if (!ORG.test(org)) continue
+    const key = org.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    accounts.push({ org })
   }
   return sortAccounts(accounts)
 }
