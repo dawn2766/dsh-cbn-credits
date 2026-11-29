@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CBN credits",
-    "description": "Shows the AI credit usage and allowance of your CBN accounts on one Settings page beside Account, and adds or removes accounts there. Each account's CBN token is stored only in this machine's credential store and is read by the local service, never by the page. Reads happen when the page opens and when you press Refresh."
+    "description": "Adds its own Settings page, CBN credits, that lists several CBN accounts together with each one's AI credits, dev core-hours and CI core-hours as used and total, and lets you add, edit and remove accounts there. It does not add anything to the Account page and does not change it. Each account's CNB token is stored only in this machine's credential store and is read by the local service, never by the page. Reads happen when the page opens and when you press Refresh."
   }
 }

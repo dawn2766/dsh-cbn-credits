@@ -80,6 +80,22 @@ test('a brand-new account reports zero used credits', () => {
   assert.equal(snapshot.credits.freeze, 14.28)
 })
 
+test('in-flight credits never leak into used or remaining', () => {
+  // CNB keeps unsettled charges in `freeze_credit_in_milli` until they settle:
+  // they are neither used nor available, so the three numbers must stay
+  // disjoint or the page would double-count them.
+  const snapshot = normalize('Jarlic12', { credit_in_milli: { total: 7166000 } }, {
+    credit_in_milli: 0, freeze_credit_in_milli: 245520,
+  })
+  assert.equal(snapshot.credits.used, 0)
+  assert.equal(snapshot.credits.remaining, 7166)
+  assert.equal(snapshot.credits.freeze, 245.52)
+  assert.equal(snapshot.credits.used + snapshot.credits.remaining, snapshot.credits.total)
+  // The percent describes settled usage only, so a page reading 0% is correct
+  // while credits are still in flight.
+  assert.equal(snapshot.credits.percent, 0)
+})
+
 /**
  * Build a fetch stub that answers the two charge endpoints.
  * @param {Record<string, unknown>} bodies - payload per `quota`/`volume`.

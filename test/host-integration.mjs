@@ -13,8 +13,8 @@
  *   node test/host-integration.mjs --credentials <file> [--live] [--json]
  */
 
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { parse as parseYaml } from './mini-yaml.mjs'
@@ -203,9 +203,22 @@ function makeExchange(body, method = 'POST') {
   return { request, response }
 }
 
-const args = parseArgs(process.argv.slice(2))
-if (args.credentials === undefined) {
-  console.error('usage: host-integration.mjs --credentials <file> [--live] [--json]')
+/**
+ * The credential document to copy from: `--credentials`, else `$DSH_HOME`'s,
+ * else the Desktop default.
+ * @returns {string} the path to read.
+ */
+function credentialsPath() {
+  const explicit = parseArgs(process.argv.slice(2)).credentials
+  if (explicit !== undefined) return explicit
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  return join(home, '.credentials.yaml')
+}
+
+const args = { ...parseArgs(process.argv.slice(2)), credentials: credentialsPath() }
+if (!existsSync(args.credentials)) {
+  console.error(`no credential document at ${args.credentials}`)
+  console.error('usage: host-integration.mjs [--credentials <file>] [--live] [--json]')
   process.exit(2)
 }
 
@@ -271,15 +284,34 @@ try {
   if (removed.body.accounts.some(a => a.id === 'harness')) throw new Error('remove did not persist')
   step('the new account is removed again', removed.body.accounts.map(a => a.id))
 
+  // 4b. A removal that names nothing is a stale page, not a success: the page
+  //     needs the failure to refresh instead of pretending the row is gone.
+  const staleRemove = await call({ op: 'remove', id: 'never-existed' })
+  if (staleRemove.body.ok !== false || staleRemove.body.error !== 'account-not-found') {
+    throw new Error(`a missing account removal reported ${JSON.stringify(staleRemove.body)}`)
+  }
+  step('removing an unknown account is refused', staleRemove.body.error)
+
+  // 4c. The same for an edit: a page acting on a list that moved on must learn
+  //     it, rather than having its `replaces` silently become a create.
+  const staleEdit = await call({ op: 'save', id: 'never-existed', org: 'TestOrg', token: 'harness-token-123456', replaces: 'never-existed' })
+  if (staleEdit.body.ok !== false || staleEdit.body.error !== 'account-not-found') {
+    throw new Error(`an edit of a missing account reported ${JSON.stringify(staleEdit.body)}`)
+  }
+  step('editing an unknown account is refused', staleEdit.body.error)
+
   // 5. An edit that leaves the token blank keeps the stored one.
   const kept = await call({ op: 'save', id: 'ghw', org: 'Jarlic12', token: '', replaces: 'ghw' })
   if (kept.body.ok !== true) throw new Error(`token-preserving edit failed: ${JSON.stringify(kept.body)}`)
   if (!kept.body.accounts.find(a => a.id === 'ghw')?.hasToken) {
     throw new Error('a blank token wiped the stored token')
   }
-  step('an edit with a blank token keeps the stored token', 'ghw still hasToken')
+  // The page re-reads the account it just wrote, so the response must name it
+  // even when the Host derived the id rather than the user typing it.
+  if (kept.body.id !== 'ghw') throw new Error(`a saved account answered id ${JSON.stringify(kept.body.id)}`)
+  step('an edit with a blank token keeps the stored token', `ghw still hasToken, id ${kept.body.id}`)
 
-  // 6. A create that reuses an existing id is a *replacement*, so it must carry
+  // 5b. A create that reuses an existing id is a *replacement*, so it must carry
   //    a token — a blank one keeps the current token, and a new one replaces it.
   //    Prove the blank-token path did not wipe it (step 5), then prove a real
   //    token survives a round trip by re-saving the stored one.
@@ -291,6 +323,34 @@ try {
     throw new Error('a replacement over an existing id dropped the stored token')
   }
   step('replacing an id keeps its stored token when the field is blank', 'ghw still hasToken')
+
+  // 5c. A token-only create derives its organization and label. The seeded
+  //     account is removed first so the derived label has somewhere to land;
+  //     the sandbox copy is discarded afterwards either way.
+  if (args.live) {
+    const seeded = (await call({ op: 'read' })).body.accounts[0]
+    if (seeded === undefined) throw new Error('no seeded account to copy')
+    const document = credentials.read()
+    const stored = document.records['dsh-cbn-credits/accounts'].payload.accounts
+      .find(entry => entry.id === seeded.id)
+    if (stored === undefined) throw new Error('the seeded account has no stored record')
+    const cleared = await call({ op: 'remove', id: stored.id })
+    if (cleared.body.ok !== true) throw new Error(`could not clear the seeded account: ${JSON.stringify(cleared.body)}`)
+    // A token alone: the Host discovers the organization and derives the label.
+    const derived = await call({ op: 'save', token: stored.token })
+    if (derived.body.ok !== true) throw new Error(`token-only create failed: ${JSON.stringify(derived.body)}`)
+    const restored = derived.body.accounts.find(entry => entry.org === stored.org)
+    if (restored === undefined) throw new Error('a token-only create persisted no account for that organization')
+    if (restored.id !== derived.body.id) throw new Error('the saved response names a different account than it wrote')
+    step('a token-only create derives its organization and label', `${restored.org} -> ${restored.id}`)
+    // The same save again, without `replaces`, is refused rather than silently
+    // overwriting: the derived label is already taken.
+    const again = await call({ op: 'save', token: stored.token })
+    if (again.body.ok !== false || again.body.error !== 'duplicate-id') {
+      throw new Error(`a second token-only create reported ${JSON.stringify(again.body)}`)
+    }
+    step('a second token-only create for the same organization is refused', again.body.error)
+  }
 
   // 7. Live quota read across every account (opt-in: it calls CNB).
   if (args.live) {

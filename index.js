@@ -253,9 +253,17 @@ export function apply(ctx, config) {
     const replaced = typeof input?.replaces === 'string' ? input.replaces : ''
     const document = await store.read()
     const existing = document.accounts.find(account => account.id === (replaced || input?.id))
+    // An edit that names an account this document no longer holds is a stale
+    // page, not a create with a missing token: say which it is.
+    if (replaced.length > 0 && existing === undefined) {
+      return { ok: false, error: 'account-not-found', ...AccountStore.publicState(document, defaultBase) }
+    }
     let account
     try {
-      account = validateAccount(input, { requireToken: existing === undefined })
+      // A token is required to create an account, and to fix one that was
+      // stored without a token — inheriting `''` would write a record that can
+      // never read its quota.
+      account = validateAccount(input, { requireToken: existing === undefined || existing.token.length === 0 })
     } catch (error) {
       if (error instanceof AccountError) {
         return { ok: false, error: error.code, field: error.field }
@@ -314,7 +322,10 @@ export function apply(ctx, config) {
     return {
       ok: true,
       ...AccountStore.publicState(written, defaultBase),
-      ...(discovered === undefined ? {} : { org: discovered, id }),
+      // The page re-reads exactly the account it just wrote, so it needs the
+      // id even when the Host derived it rather than the user typing it.
+      id,
+      ...(discovered === undefined ? {} : { org: discovered }),
     }
   }
 
@@ -326,6 +337,13 @@ export function apply(ctx, config) {
   const remove = async input => {
     const id = typeof input?.id === 'string' ? input.id : ''
     if (id.length === 0) return { ok: false, error: 'id-missing' }
+    const document = await store.read()
+    // A removal that names nothing is not a no-op to celebrate: the page's list
+    // is out of date, and saying so is what lets it refresh instead of
+    // pretending the row is gone.
+    if (!document.accounts.some(account => account.id === id)) {
+      return { ok: false, error: 'account-not-found', ...AccountStore.publicState(document, defaultBase) }
+    }
     const written = await store.update(current => ({
       ...current,
       accounts: current.accounts.filter(account => account.id !== id),

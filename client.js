@@ -1,17 +1,23 @@
 // dsh-cbn-credits — browser half.
 //
 // Loaded by dsh-client-modules at /plugins/dsh-cbn-credits/client.js and run
-// through the module loader's lazy-CJS table. `react` resolves to the shell's
-// own instance, so no React copy is installed here.
+// through the module loader's lazy-CJS table. `react` and `react-dom` resolve
+// to the shell's own instances, so no copy is installed here.
 //
 // The page never holds a CNB token: /__dsh-cbn-credits/api is the Host's own
 // route, and it returns only booleans and public account facts. Reads happen on
 // mount and on an explicit refresh — there is no polling timer, so the page
 // costs nothing while it sits open.
+//
+// Every mutating flow opens one dialog and closes it before another can start
+// (add, edit, remove are exclusive), which is how the shipped Settings pages
+// behave: a confirmation is a modal with a title, a consequence sentence and
+// Cancel/Confirm, never an inline two-press button.
 window.__ModuleLoader__.load({
   id: 'dsh-cbn-credits',
   factory(require) {
     const React = require('react')
+    const { createPortal } = require('react-dom')
     const h = React.createElement
 
     /** Locale namespace this page registers. */
@@ -20,65 +26,70 @@ window.__ModuleLoader__.load({
     const ROUTE = '/__dsh-cbn-credits/api'
     /** Settings section id; its nav row sits right after Account. */
     const SECTION_ID = 'dsh-cbn-credits'
-    /** How long an armed Remove stays armed before it disarms itself. */
-    const CONFIRM_MS = 6000
+    /** Account-label grammar, mirroring the Host's credential-key rule. */
+    const LABEL_GRAMMAR = /^[a-z][a-z0-9-]*$/
+    /** `org/repo`, as the Host stores the optional note. */
+    const REPO_GRAMMAR = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
+    /** Longest accepted account label. */
+    const LABEL_MAX = 32
+    /** Keyboard-reachable nodes inside a dialog, in document order. */
+    const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
 
     const zh = {
       nav: 'CBN 额度',
       title: 'CBN 额度',
-      subtitle: '多个 CBN 账号的 AI 积分，按账号独立计量',
-      totalAccounts: '账号',
+      intro: '多个 CBN 账号的 AI 积分与核时，各账号独立计量。',
+      count: '{count} 个账号',
       refresh: '刷新',
       refreshing: '读取中',
       add: '添加账号',
+      loading: '读取中…',
+      reading: '读取中…',
+      notRead: '尚未读取',
       addTitle: '添加 CBN 账号',
-      editTitle: '编辑 CBN 账号',
+      addDescription: '只需要 CNB 个人访问令牌。组织由令牌自动识别，账号标签按组织自动生成。',
+      editTitle: '编辑账号',
+      editDescription: '正在编辑「{org}」的账号，改动只影响本机记录。',
       fieldToken: 'CNB 个人访问令牌',
-      fieldTokenHint: '仅保存在本机凭据库，页面不会读取',
-      fieldTokenKeep: '留空则沿用当前令牌',
-      fieldRepo: '仓库（可选）',
-      fieldRepoHint: '组织/仓库',
+      fieldTokenHint: '在 CNB 的「个人设置 → 访问令牌」创建，只保存在本机凭据库。',
+      fieldTokenKeep: '留空则保留当前令牌',
+      fieldTokenMissing: '这个账号还没有令牌，请填写一个',
+      fieldLabel: '账号标签',
+      fieldLabelHint: '本机用来区分账号的名字，留空则按组织自动生成。',
       fieldOrg: '组织标识',
-      fieldOrgHint: '留空则按令牌自动识别',
-      fieldOrgAuto: '自动识别',
-      fieldId: '账号 ID',
-      fieldIdHint: '留空则按组织自动生成',
-      fieldIdAuto: '自动生成',
-      advancedAdd: '手动指定组织与账号 ID',
-      advancedEdit: '组织与账号 ID',
+      fieldOrgHint: '留空则按令牌自动识别。',
+      fieldRepo: '仓库（可选）',
+      fieldRepoHint: '只作记录，例如 组织/仓库。',
+      advanced: '组织与账号标签',
       pickOrg: '这个令牌可以访问多个组织，请选一个',
-      tokenHelp: '在 CNB 的「个人设置 → 访问令牌」创建；只需这一项，组织会自动识别。',
+      close: '关闭',
+      cancel: '取消',
       save: '保存',
       saving: '保存中',
-      cancel: '取消',
-      remove: '移除',
-      removeAgain: '确认移除',
-      removeConfirm: '移除「{id}」并删除它的令牌？',
       edit: '编辑',
+      remove: '移除',
+      removing: '移除中',
+      removeTitle: '移除「{org}」？',
+      removeDescription: '这个账号的 CNB 令牌会一并删除，本机不再读取它的额度。CNB 上的组织与账户本身不受影响。',
       credits: 'AI 积分',
       used: '已用',
-      total: '总量',
       remaining: '剩余',
       percent: '{value}%',
       dev: '开发核时',
       ci: 'CI 核时',
-      loading: '读取中…',
-      empty: '还没有添加 CBN 账号',
-      emptyHint: '添加一个账号后，这里会显示它的 AI 积分已用量与总量。',
-      notConfigured: '未配置令牌',
-      failed: '读取失败',
-      retry: '重试',
-      frozen: '结算中',
-      frozenLabel: '在途',
-      frozenHint: '尚未结算的积分：请求已发生但还没有计入「已用」，结算后会并入已用量。',
-      accountLabel: '本机标签',
-      asOf: '更新于',
+      inFlight: '在途',
+      inFlightHint: 'CNB 在任务进行中按实际消耗预冻结积分，任务结束后才上报为实际用量。这部分不计入「已用」，结束后会并入。',
       statusOk: '正常',
       statusWarn: '偏高',
       statusDanger: '接近上限',
+      statusPending: '用量在途',
       statusEmpty: '未开通额度',
+      empty: '还没有添加 CBN 账号',
+      emptyHint: '添加一个账号后，这里会显示它的 AI 积分已用量与总量。',
       loadFailedTitle: '无法读取账号列表',
       loadFailedHint: '本机服务没有响应，已保存的账号不受影响。',
+      retry: '重试',
+      asOf: '读取于',
       stale: '数值已过期',
       errNetwork: '无法连接本机服务',
       errTimeout: '读取超时',
@@ -89,14 +100,14 @@ window.__ModuleLoader__.load({
       errTokenMissing: '未配置令牌',
       errTokenRequired: '请填写 CNB 个人访问令牌',
       errTokenInvalid: '令牌格式不正确',
-      errIdFormat: '账号 ID 需以小写字母开头，只能包含小写字母、数字和连字符',
-      errIdTooLong: '账号 ID 太长',
+      errIdFormat: '账号标签需以小写字母开头，只能包含小写字母、数字和连字符',
+      errIdTooLong: '账号标签太长',
       errOrgInvalid: '请填写正确的组织标识',
       errRepoInvalid: '仓库需写成 组织/仓库',
-      errDuplicateId: '该账号 ID 已存在',
+      errDuplicateId: '该账号标签已存在',
       errTooMany: '最多支持 {limit} 个账号',
       errAccountNotFound: '账号不存在，请刷新后重试',
-      errOrgUndiscoverable: '这个令牌看不到任何组织，请手动填写组织标识',
+      errOrgUndiscoverable: '这个令牌看不到任何组织，请展开「组织与账号标签」自己填一个',
       errNoCredentials: '本机没有可用的凭据库，无法保存账号',
       errGeneric: '操作失败，请重试',
     }
@@ -104,77 +115,76 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'CBN credits',
       title: 'CBN credits',
-      subtitle: 'AI credits of several CBN accounts, each metered separately',
-      totalAccounts: 'Accounts',
+      intro: 'AI credits and core-hours of several CBN accounts, each metered separately.',
+      count: '{count} accounts',
       refresh: 'Refresh',
       refreshing: 'Reading',
       add: 'Add account',
+      loading: 'Reading…',
+      reading: 'Reading…',
+      notRead: 'Not read yet',
       addTitle: 'Add a CBN account',
-      editTitle: 'Edit CBN account',
+      addDescription: 'Only the CNB personal access token is needed. The organization is detected from it and the label is derived from the organization.',
+      editTitle: 'Edit account',
+      editDescription: 'Editing the account for "{org}". Changes affect this machine\'s record only.',
       fieldToken: 'CNB personal access token',
-      fieldTokenHint: "kept in this machine's credential store; the page never reads it",
-      fieldTokenKeep: 'leave blank to keep the current token',
-      fieldRepo: 'Repository (optional)',
-      fieldRepoHint: 'org/repo',
+      fieldTokenHint: 'Create one under CNB personal settings → access tokens. It is stored only in this machine\'s credential store.',
+      fieldTokenKeep: 'Leave blank to keep the current token',
+      fieldTokenMissing: 'This account has no token yet — enter one',
+      fieldLabel: 'Account label',
+      fieldLabelHint: 'The name this machine knows the account by; leave blank to derive it from the organization.',
       fieldOrg: 'Organization',
-      fieldOrgHint: 'leave blank to detect it from the token',
-      fieldOrgAuto: 'detected automatically',
-      fieldId: 'Account ID',
-      fieldIdHint: 'leave blank to derive it from the organization',
-      fieldIdAuto: 'derived automatically',
-      advancedAdd: 'Choose the organization and account ID myself',
-      advancedEdit: 'Organization and account ID',
+      fieldOrgHint: 'Leave blank to detect it from the token.',
+      fieldRepo: 'Repository (optional)',
+      fieldRepoHint: 'A note only, as org/repo.',
+      advanced: 'Organization and account label',
       pickOrg: 'This token reaches several organizations. Pick one.',
-      tokenHelp: 'Create one under CNB personal settings → access tokens. That is the only field required — the organization is detected.',
+      close: 'Close',
+      cancel: 'Cancel',
       save: 'Save',
       saving: 'Saving',
-      cancel: 'Cancel',
-      remove: 'Remove',
-      removeAgain: 'Confirm remove',
-      removeConfirm: 'Remove "{id}" and delete its token?',
       edit: 'Edit',
+      remove: 'Remove',
+      removing: 'Removing',
+      removeTitle: 'Remove "{org}"?',
+      removeDescription: 'Its CNB token is deleted with it, and this machine stops reading its allowance. The organization and the account on CNB itself are unaffected.',
       credits: 'AI credits',
       used: 'Used',
-      total: 'Total',
-      remaining: 'Left',
+      remaining: 'left',
       percent: '{value}%',
       dev: 'Dev core-hours',
       ci: 'CI core-hours',
-      loading: 'Reading…',
-      empty: 'No CBN account yet',
-      emptyHint: 'Add an account and its AI credit usage and allowance appear here.',
-      notConfigured: 'No token configured',
-      failed: 'Could not read',
-      retry: 'Retry',
-      frozen: 'settling',
-      frozenLabel: 'in flight',
-      frozenHint: 'Credits not yet settled: the requests happened but are not counted in Used yet. They join it once settled.',
-      accountLabel: 'local label',
-      asOf: 'Updated',
+      inFlight: 'in flight',
+      inFlightHint: 'CNB pre-freezes credits from actual consumption while a task runs and reports them as usage once it ends. They are not counted in Used and join it then.',
       statusOk: 'healthy',
       statusWarn: 'high',
       statusDanger: 'near limit',
+      statusPending: 'usage in flight',
       statusEmpty: 'no allowance',
+      empty: 'No CBN account yet',
+      emptyHint: 'Add an account and its AI credit usage and allowance appear here.',
       loadFailedTitle: 'Could not read the account list',
       loadFailedHint: 'The local service did not answer. Saved accounts are unaffected.',
+      retry: 'Retry',
+      asOf: 'Read at',
       stale: 'out of date',
       errNetwork: 'Could not reach the local service',
       errTimeout: 'The read timed out',
-      errForbidden: 'The token is invalid or cannot read this org\'s allowance',
+      errForbidden: "The token is invalid or cannot read this org's allowance",
       errNotFound: 'No such org, or the allowance endpoint is unavailable',
       errHttp: 'The allowance endpoint returned an error',
       errBadBody: 'The allowance endpoint returned unexpected content',
       errTokenMissing: 'No token configured',
       errTokenRequired: 'Enter the CNB personal access token',
       errTokenInvalid: 'The token format is not valid',
-      errIdFormat: 'An account ID starts with a lowercase letter and uses only lowercase letters, digits and hyphens',
-      errIdTooLong: 'That account ID is too long',
+      errIdFormat: 'An account label starts with a lowercase letter and uses only lowercase letters, digits and hyphens',
+      errIdTooLong: 'That account label is too long',
       errOrgInvalid: 'Enter a valid organization',
       errRepoInvalid: 'Write the repository as org/repo',
-      errDuplicateId: 'That account ID already exists',
+      errDuplicateId: 'That account label already exists',
       errTooMany: 'At most {limit} accounts',
       errAccountNotFound: 'No such account — refresh and try again',
-      errOrgUndiscoverable: 'This token sees no organization; enter it yourself',
+      errOrgUndiscoverable: 'This token sees no organization; open "Organization and account label" and enter it',
       errNoCredentials: 'This machine has no credential store, so accounts cannot be saved',
       errGeneric: 'The operation did not complete. Please try again.',
     }
@@ -183,107 +193,256 @@ window.__ModuleLoader__.load({
 .cbcr-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 8px 0;
-  font-size: 13px;
-  line-height: 22px;
+  gap: 12px;
+  width: 100%;
+  max-width: 760px;
   color: var(--dsw-alias-label-primary);
 }
 .cbcr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.cbcr-headCopy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.cbcr-title { font-size: 14px; font-weight: 500; }
-.cbcr-subtitle { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
-.cbcr-headActions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cbcr-headCopy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cbcr-title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
+.cbcr-intro { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
+.cbcr-headActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cbcr-count { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.cbcr-banner { display: flex; align-items: center; gap: 10px; color: var(--dsw-alias-state-error-primary); font-size: 13px; line-height: 20px; }
+.cbcr-cards { display: flex; flex-direction: column; gap: 10px; }
 .cbcr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   padding: 12px 16px;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-alias-settings-card-fill);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
-.cbcr-cardHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 24px; }
-.cbcr-id { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 500; }
-.cbcr-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-state-idle-primary); }
+.cbcr-cardHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 28px; }
+.cbcr-identity { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.cbcr-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 7px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-idle-primary);
+}
 .cbcr-dot[data-tone="ok"] { background: var(--dsw-alias-state-success-primary); }
 .cbcr-dot[data-tone="warn"] { background: var(--dsw-alias-state-warn-primary); }
 .cbcr-dot[data-tone="danger"] { background: var(--dsw-alias-state-error-primary); }
-.cbcr-org { color: var(--dsw-alias-label-tertiary); font-size: 12px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cbcr-amount { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
-.cbcr-amountLabel { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
-.cbcr-amountMain { font-size: 18px; line-height: 28px; font-weight: 510; }
-.cbcr-amountOf { color: var(--dsw-alias-label-tertiary); font-size: 13px; }
+.cbcr-identityCopy { display: flex; flex-direction: column; min-width: 0; }
+.cbcr-name { font-size: 14px; line-height: 22px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbcr-status { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.cbcr-statusError { color: var(--dsw-alias-state-error-primary); }
+.cbcr-cardActions { display: flex; align-items: center; gap: 4px; flex: none; }
+.cbcr-amount { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.cbcr-amountLabel { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.cbcr-amountMain { font-size: 18px; line-height: 26px; font-weight: 510; }
+.cbcr-amountOf { font-size: 13px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-meterRow { display: flex; align-items: center; gap: 10px; }
-.cbcr-meter { position: relative; flex: 1 1 auto; height: 4px; border-radius: 2px; background: var(--dsw-alias-bg-skeleton); overflow: hidden; }
-.cbcr-meterFill { height: 100%; border-radius: 2px; background: var(--dsw-alias-state-success-primary); transition: width 180ms ease; }
+.cbcr-meter {
+  position: relative;
+  flex: 1 1 auto;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-skeleton);
+}
+.cbcr-meterFill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--dsw-alias-state-success-primary);
+  transition: width 180ms ease;
+}
 .cbcr-meterFill[data-tone="warn"] { background: var(--dsw-alias-state-warn-primary); }
 .cbcr-meterFill[data-tone="danger"] { background: var(--dsw-alias-state-error-primary); }
-.cbcr-meterPct { flex: none; min-width: 44px; text-align: right; color: var(--dsw-alias-label-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.cbcr-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.cbcr-meterPct { flex: none; min-width: 44px; text-align: right; font-size: 12px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
+.cbcr-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-metaGroup { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .cbcr-metaVal { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
-.cbcr-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.cbcr-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 24px 16px;
+  text-align: center;
+  border: 0.5px dashed var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xl);
+}
+.cbcr-emptyTitle { font-size: 14px; line-height: 22px; }
+.cbcr-emptyHint { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
+.cbcr-emptyAction { margin-top: 8px; }
 .cbcr-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
   height: 36px;
-  min-width: 58px;
   padding: 0 14px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: transparent;
   color: var(--dsw-alias-label-primary);
+  font-family: inherit;
   font-size: 14px;
   line-height: 22px;
-  font-family: inherit;
   white-space: nowrap;
   cursor: pointer;
 }
-.cbcr-btn:disabled { opacity: 0.5; cursor: default; }
+.cbcr-btn:disabled { opacity: 0.4; cursor: default; }
 @media (hover: hover) { .cbcr-btn:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); } }
-.cbcr-btn:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.cbcr-btn:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }
+.cbcr-btn:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
 .cbcr-btnPrimary {
-  color: var(--dsw-alias-label-primary-foreground);
-  background: var(--dsw-alias-button-primary-fill);
   border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
   font-weight: 500;
 }
 @media (hover: hover) { .cbcr-btnPrimary:not(:disabled):hover { background: var(--dsw-alias-button-primary-hover); } }
-.cbcr-btnQuiet { min-width: 0; height: 32px; padding: 0 10px; border-color: transparent; color: var(--dsw-alias-label-tertiary); font-size: 13px; }
-@media (hover: hover) { .cbcr-btnQuiet:not(:disabled):hover { color: var(--dsw-alias-label-primary); } }
-.cbcr-btnDanger { min-width: 0; height: 32px; padding: 0 10px; color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); font-size: 13px; }
-.cbcr-error { color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }
-.cbcr-empty { display: flex; flex-direction: column; gap: 4px; padding: 24px 16px; text-align: center; border: 0.5px dashed var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); }
-.cbcr-emptyTitle { font-size: 14px; }
-.cbcr-emptyHint { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
-.cbcr-form { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-settings-card-fill); }
-.cbcr-formTitle { font-size: 14px; font-weight: 500; }
-.cbcr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-.cbcr-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cbcr-label { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
+.cbcr-btnDanger {
+  border-color: transparent;
+  background: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 500;
+}
+@media (hover: hover) { .cbcr-btnDanger:not(:disabled):hover { background: var(--dsw-alias-state-error-primary); opacity: 0.9; } }
+.cbcr-btnGhost { border-color: transparent; color: var(--dsw-alias-label-secondary); }
+.cbcr-btnRemove { border-color: transparent; color: var(--dsw-alias-state-error-primary); }
+@media (hover: hover) {
+  .cbcr-btnRemove:not(:disabled):hover { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); }
+}
+.cbcr-btnSm {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--dsw-radius-sm);
+  font-size: 12px;
+  line-height: 18px;
+}
+.cbcr-modalRoot {
+  pointer-events: auto;
+  position: fixed;
+  inset: 0;
+  /* Above the settings panel, which is itself a modal at 1000: the shipped
+     precedent for a portal raised over a modal is 1100. */
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(24px, var(--dsh-frame-overlay-top, 24px)) 24px;
+}
+.cbcr-modalMask {
+  position: absolute;
+  /* The window chrome stays above the mask on macOS, as in the shipped Modal. */
+  inset: var(--dsh-frame-chrome-top, 0px) 0 0;
+  background: var(--dsw-alias-bg-mask-1);
+  backdrop-filter: var(--dsw-mask-blur);
+  animation: cbcr-fade 160ms ease;
+}
+.cbcr-modal {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 48px);
+  padding: 0 0 24px;
+  overflow: hidden auto;
+  border: 0;
+  border-radius: var(--dsw-radius-panel);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+  animation: cbcr-in 160ms ease;
+}
+.cbcr-modal:focus { outline: none; }
+.cbcr-modalHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 22px 14px 12px 24px; }
+.cbcr-modalTitle { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary); }
+.cbcr-modalClose {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+@media (hover: hover) { .cbcr-modalClose:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); } }
+.cbcr-modalClose:disabled { opacity: 0.4; cursor: default; }
+.cbcr-modalClose:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+.cbcr-modalDesc { margin: 0; padding: 0 24px; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-secondary); }
+.cbcr-modalBody { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 24px; }
+.cbcr-modalFoot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 24px; }
+.cbcr-form { display: flex; flex-direction: column; gap: 14px; }
+.cbcr-formGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.cbcr-span { grid-column: 1 / -1; }
+.cbcr-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cbcr-fieldLabel { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 .cbcr-input {
   box-sizing: border-box;
   width: 100%;
-  height: 36px;
-  padding: 0 12px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
+  height: 40px;
+  padding: 0 14px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-alias-bg-layer-3);
   color: var(--dsw-alias-label-primary);
-  font-size: 14px;
   font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
 }
-.cbcr-input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
-.cbcr-input:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
-.cbcr-input:disabled { opacity: 0.6; }
-.cbcr-hint { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
-.cbcr-choices { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cbcr-btnInline { align-self: flex-start; min-width: 0; height: 28px; padding: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
-.cbcr-formActions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+.cbcr-input::placeholder { color: var(--dsw-alias-label-tertiary); }
+.cbcr-input:focus {
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-state-business-primary);
+}
+.cbcr-input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); box-shadow: none; }
+.cbcr-input:disabled { color: var(--dsw-alias-label-tertiary); cursor: default; }
+.cbcr-hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.cbcr-fieldError { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); }
+.cbcr-formError { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-state-error-primary); }
+.cbcr-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.cbcr-choice[data-selected="true"] {
+  border-color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-state-business-primary);
+}
+.cbcr-disclosure {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+@media (hover: hover) { .cbcr-disclosure:hover { color: var(--dsw-alias-label-primary); } }
+.cbcr-disclosure:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+.cbcr-disclosure svg { transition: transform 140ms ease; }
+.cbcr-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 .cbcr-sr {
   position: absolute;
   width: 1px;
@@ -295,8 +454,11 @@ window.__ModuleLoader__.load({
   white-space: nowrap;
   border: 0;
 }
+@keyframes cbcr-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cbcr-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .cbcr-meterFill { transition: none; }
+  .cbcr-modalMask, .cbcr-modal { animation: none; }
+  .cbcr-meterFill, .cbcr-disclosure svg { transition: none; }
 }
 `
 
@@ -322,13 +484,24 @@ window.__ModuleLoader__.load({
       'org-undiscoverable': 'errOrgUndiscoverable',
       'org-ambiguous': 'pickOrg',
       'no-credentials': 'errNoCredentials',
-      'id-missing': 'errGeneric',
+    }
+
+    /** Every failure the Host can report that names a form field. */
+    const FIELD_OF_CODE = {
+      'token-required': 'token',
+      'token-invalid': 'token',
+      'id-format': 'id',
+      'id-too-long': 'id',
+      'duplicate-id': 'id',
+      'org-invalid': 'org',
+      'org-missing': 'org',
+      'repo-invalid': 'repo',
     }
 
     /**
      * Call the Host route.
      * @param {{op: string, [key: string]: unknown}} body - operation and its input.
-     * @returns {Promise<Record<string, any>>} the parsed response body, or a body carrying `transport`.
+     * @returns {Promise<Record<string, any>>} the parsed response body, or a body carrying a code.
      */
     async function callHost(body) {
       let response
@@ -353,18 +526,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * @param {number} value - credit amount.
-     * @param {number} [digits] - fraction digits.
-     * @returns {string} the grouped number.
-     */
-    function fmt(value, digits = 1) {
-      const number = Number(value)
-      if (!Number.isFinite(number)) return '—'
-      return number.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
-    }
-
-    /**
-     * One consistent reading: a whole number when it is one, else one decimal.
+     * One consistent reading: a whole number when it is one, else two decimals.
      * Keeps `used` and `total` in the same units so a reading never appears to
      * exceed its allowance through rounding.
      * @param {number} value - the amount.
@@ -373,9 +535,11 @@ window.__ModuleLoader__.load({
     function amount(value) {
       const number = Number(value)
       if (!Number.isFinite(number)) return '—'
-      return Number.isInteger(Math.round(number * 10) / 10)
-        ? number.toLocaleString(undefined, { maximumFractionDigits: 0 })
-        : number.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+      const rounded = Math.round(number * 100) / 100
+      return rounded.toLocaleString(undefined, {
+        minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
+        maximumFractionDigits: 2,
+      })
     }
 
     /**
@@ -405,84 +569,223 @@ window.__ModuleLoader__.load({
     /** @param {string} name - css class list. @param {Record<string, unknown>} [props] - element props. @param {...unknown} children - children. @returns {React.ReactElement} the div. */
     const div = (name, props, ...children) => h('div', { ...props, className: name }, ...children)
 
-    /** The page's error line for one Host code. */
+    /**
+     * The page's line for one Host error code.
+     * @param {(key: string) => string} t - translator.
+     * @param {{ code?: string, error?: string, limit?: number } | undefined} body - failure body.
+     * @returns {string} the localized sentence.
+     */
     function errorText(t, body) {
-      if (body === undefined || body === null) return t('errGeneric')
-      const key = ERROR_KEYS[body.code ?? body.error]
+      const code = body?.code ?? body?.error
+      const key = code === undefined ? undefined : ERROR_KEYS[code]
       if (key === undefined) return t('errGeneric')
-      if (key === 'errTooMany' && Number.isFinite(body.limit)) {
+      if (key === 'errTooMany' && Number.isFinite(body?.limit)) {
         return t('errTooMany').replace('{limit}', String(body.limit))
       }
       return t(key)
     }
 
+    /**
+     * The label the Host would derive from an organization, mirrored here so a
+     * card can stay quiet about a label that carries no information.
+     * @param {string} org - the organization slug.
+     * @returns {string} the derived label, or `''`.
+     */
+    function derivedLabel(org) {
+      const base = String(org ?? '')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, LABEL_MAX)
+      if (base.length === 0) return ''
+      return /^[a-z]/.test(base) ? base : `a-${base}`.slice(0, LABEL_MAX)
+    }
+
+    /** The chevron of a disclosure toggle. */
+    function Chevron() {
+      return h('svg', {
+        viewBox: '0 0 16 16', width: 12, height: 12, fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, focusable: false, style: { display: 'block' },
+      }, h('path', { d: 'M6 3.5 10.5 8 6 12.5' }))
+    }
+
+    /** The dialog's close cross. */
+    function CloseIcon() {
+      return h('svg', {
+        viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.3, strokeLinecap: 'round',
+        'aria-hidden': true, focusable: false, style: { display: 'block' },
+      }, h('path', { d: 'M3.6 3.6 12.4 12.4M12.4 3.6 3.6 12.4' }))
+    }
+
+    /**
+     * A modal dialog on the shell's own geometry: portalled to `body`, with the
+     * mask colour, panel radius, elevation and paddings the shipped Modal uses.
+     *
+     * It keeps the three behaviours a dialog has to have: focus moves inside on
+     * open and returns to the opener on close, Escape and a mask click close it,
+     * and Tab cannot leave it. `[data-modal-autofocus]` names the first target,
+     * exactly like the shipped implementation.
+     *
+     * @param {{
+     *   title: string,
+     *   description?: string,
+     *   children?: unknown,
+     *   footer?: unknown,
+     *   onClose: () => void,
+     *   busy: boolean,
+     *   restoreTo: {current: (HTMLElement | null)},
+     *   t: (key: string) => string,
+     * }} props - dialog content and behaviour.
+     * @returns {React.ReactElement} the portalled dialog.
+     */
+    function Modal({ title, description, children, footer, onClose, busy, restoreTo, t }) {
+      const dialogRef = React.useRef(null)
+      const titleId = React.useId()
+      // The key listener is installed once and reads the latest state, so a
+      // busy flip never tears down and re-runs focus restoration.
+      const live = React.useRef({ busy, onClose })
+      live.current.busy = busy
+      live.current.onClose = onClose
+
+      React.useEffect(() => {
+        const dialog = dialogRef.current
+        if (dialog === null) return undefined
+        const doc = dialog.ownerDocument
+        const opener = doc.activeElement
+        const focusable = () => Array.from(dialog.querySelectorAll(FOCUSABLE))
+          .filter(node => node.closest('[inert],[hidden]') === null)
+        const start = dialog.querySelector('[data-modal-autofocus]') ?? focusable()[0] ?? dialog
+        if (typeof start.focus === 'function') start.focus({ preventScroll: true })
+
+        const onKey = event => {
+          if (event.key === 'Escape' && !event.shiftKey) {
+            event.preventDefault()
+            // A confirmation must not vanish mid-commit.
+            if (!live.current.busy) live.current.onClose()
+            return
+          }
+          if (event.key !== 'Tab') return
+          const items = focusable()
+          const head = items[0] ?? dialog
+          const tail = items[items.length - 1] ?? dialog
+          const wraps = event.shiftKey ? doc.activeElement === head : doc.activeElement === tail
+          if (doc.activeElement === dialog || dialog.contains(doc.activeElement) === false || wraps) {
+            event.preventDefault()
+            ;(event.shiftKey ? tail : head).focus()
+          }
+        }
+        doc.addEventListener('keydown', onKey, true)
+        return () => {
+          doc.removeEventListener('keydown', onKey, true)
+          const restore = opener instanceof HTMLElement && opener.isConnected && opener.closest('[inert],[hidden]') === null
+            ? opener
+            : restoreTo?.current
+          if (restore !== null && restore !== undefined && typeof restore.focus === 'function') {
+            restore.focus({ preventScroll: true })
+          }
+        }
+      }, [restoreTo])
+
+      return createPortal(h('div', { className: 'cbcr-modalRoot', role: 'presentation' },
+        h('div', {
+          className: 'cbcr-modalMask',
+          'aria-hidden': true,
+          onClick: () => { if (!busy) onClose() },
+        }),
+        h('div', {
+          className: 'cbcr-modal',
+          ref: dialogRef,
+          tabIndex: -1,
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-labelledby': titleId,
+        },
+          div('cbcr-modalHead', null,
+            h('h2', { className: 'cbcr-modalTitle', id: titleId }, title),
+            h('button', {
+              type: 'button', className: 'cbcr-modalClose', disabled: busy,
+              'aria-label': t('close'), onClick: onClose,
+            }, h(CloseIcon)),
+          ),
+          description === undefined ? null : h('p', { className: 'cbcr-modalDesc' }, description),
+          children === undefined ? null : div('cbcr-modalBody', null, children),
+          footer === undefined ? null : div('cbcr-modalFoot', null, footer),
+        ),
+      ), document.body)
+    }
+
     /** One account's quota card. */
-    function AccountCard({ account, result, reading, onRefresh, onEdit, onRemove, confirming, busy, t }) {
+    function AccountCard({ account, result, reading, busy, t, onEdit, onRemove, onRetry }) {
       const snapshot = result?.ok === true ? result.snapshot : undefined
       const credits = snapshot?.credits
       const percent = credits?.percent ?? 0
       const failed = result !== undefined && result.ok !== true
-      const tone_ = snapshot === undefined ? undefined : tone(percent)
       const empty = snapshot !== undefined && !(credits.total > 0)
-      const statusText = (() => {
-        if (failed) return errorText(t, result)
-        if (snapshot === undefined) return t(reading ? 'loading' : 'notConfigured')
-        if (empty) return t('statusEmpty')
-        return t(tone_ === 'danger' ? 'statusDanger' : tone_ === 'warn' ? 'statusWarn' : 'statusOk')
+      // CNB reports unsettled charges apart from the settled total. A reading
+      // that has in-flight credits but no settled ones is not "healthy 0%": it
+      // means the usage has not been billed yet, and saying so prevents the
+      // card from looking broken on a freshly created account.
+      const pending = snapshot !== undefined && !empty && !(credits.used > 0) && credits.freeze > 0
+      const status = (() => {
+        if (reading) return { text: t('reading'), tone: 'idle' }
+        if (failed) return { text: errorText(t, result), tone: 'danger' }
+        if (snapshot === undefined) return { text: t('notRead'), tone: 'idle' }
+        if (empty) return { text: t('statusEmpty'), tone: 'idle' }
+        if (pending) return { text: t('statusPending'), tone: 'idle' }
+        return { text: t(tone(percent) === 'danger' ? 'statusDanger' : tone(percent) === 'warn' ? 'statusWarn' : 'statusOk'), tone: tone(percent) }
       })()
+      const name = account.org || account.id
       return div('cbcr-card', { 'data-account': account.id },
         div('cbcr-cardHead', null,
-          div('cbcr-id', null,
-            h('span', { className: 'cbcr-dot', 'data-tone': tone_ ?? 'idle', role: 'img', 'aria-label': statusText }),
-            // The organization is the account's real identity; the local id is
-            // only a label this plugin needs for its own record key, so it stays
-            // secondary instead of becoming the card's title.
-            h('span', { title: account.org }, account.org || account.id),
-            account.id ? h('span', { className: 'cbcr-org', title: t('accountLabel') }, account.id) : null,
+          div('cbcr-identity', null,
+            h('span', { className: 'cbcr-dot', 'data-tone': status.tone, role: 'img', 'aria-label': status.text }),
+            div('cbcr-identityCopy', null,
+              h('span', { className: 'cbcr-name', title: name }, name),
+              h('span', {
+                className: failed ? 'cbcr-status cbcr-statusError' : 'cbcr-status',
+                role: failed ? 'alert' : 'status',
+              }, status.text),
+            ),
           ),
-          div('cbcr-actions', null,
+          div('cbcr-cardActions', null,
+            failed
+              ? h('button', {
+                  type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+                  disabled: busy || reading, onClick: event => onRetry(account.id, event.currentTarget),
+                }, t('retry'))
+              : null,
             h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnQuiet', disabled: busy || reading,
-              onClick: () => onRefresh(account.id),
-            }, t(reading ? 'refreshing' : 'refresh')),
-            h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnQuiet', disabled: busy,
-              onClick: () => onEdit(account),
+              type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+              disabled: busy, onClick: event => onEdit(account, event.currentTarget),
             }, t('edit')),
             h('button', {
-              type: 'button',
-              className: confirming ? 'cbcr-btn cbcr-btnDanger' : 'cbcr-btn cbcr-btnQuiet',
-              disabled: busy,
-              'aria-expanded': confirming ? 'true' : undefined,
-              onClick: () => onRemove(account),
-            }, t(confirming ? 'removeAgain' : 'remove')),
+              type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost cbcr-btnRemove',
+              disabled: busy, onClick: event => onRemove(account, event.currentTarget),
+            }, t('remove')),
           ),
         ),
-        // The reading is replaced by exactly one status line when there is no
-        // reading to show, so a failure is never printed twice.
-        credits !== undefined && !empty
+        snapshot !== undefined && !empty
           ? div('cbcr-amount', null,
               h('span', { className: 'cbcr-amountLabel' }, t('used')),
               h('span', { className: 'cbcr-amountMain' }, amount(credits.used)),
               h('span', { className: 'cbcr-amountOf' }, `/ ${amount(credits.total)}`),
               h('span', { className: 'cbcr-amountOf' }, `· ${amount(credits.remaining)} ${t('remaining')}`),
             )
-          : h('div', { className: 'cbcr-amount' },
-              h('span', {
-                className: `cbcr-amountOf${failed ? ' cbcr-error' : ''}`,
-                role: failed ? 'alert' : 'status',
-              }, statusText)),
-        credits !== undefined && !empty
+          : null,
+        snapshot !== undefined && !empty
           ? div('cbcr-meterRow', null,
               div('cbcr-meter', {
                 role: 'progressbar',
                 'aria-valuenow': Math.round(Math.min(100, Math.max(0, percent))),
-                'aria-valuemin': 0, 'aria-valuemax': 100,
+                'aria-valuemin': 0,
+                'aria-valuemax': 100,
                 'aria-valuetext': t('percent').replace('{value}', percent.toFixed(1)),
-                'aria-label': `${account.id} ${t('credits')}`,
+                'aria-label': `${name} ${t('credits')}`,
               },
                 h('div', {
-                  className: 'cbcr-meterFill', 'data-tone': tone_,
+                  className: 'cbcr-meterFill', 'data-tone': tone(percent),
                   style: { width: `${Math.min(100, Math.max(percent > 0 ? 1 : 0, percent))}%` },
                 }),
               ),
@@ -497,16 +800,17 @@ window.__ModuleLoader__.load({
             snapshot !== undefined && snapshot.ci.total > 0
               ? h('span', null, `${t('ci')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.ci.used)} / ${amount(snapshot.ci.total)}`))
               : null,
-            // CNB reports unsettled, in-flight charges separately from the
-            // settled total. Spelling that out prevents the raw "201.2 结算中"
-            // from reading like a second allowance or a second used amount.
             snapshot !== undefined && credits.freeze > 0
-              ? h('span', { title: t('frozenHint') },
-                  t('frozenLabel'),
+              ? h('span', { title: t('inFlightHint') },
+                  t('inFlight'),
                   ' ',
-                  h('span', { className: 'cbcr-metaVal' }, fmt(credits.freeze)),
-                  ` ${t('frozen')}`,
+                  h('span', { className: 'cbcr-metaVal' }, amount(credits.freeze)),
                 )
+              : null,
+            // The label is only worth a row when it says something the
+            // organization does not already say; a derived one is noise.
+            account.id !== derivedLabel(account.org)
+              ? h('span', null, `${t('fieldLabel')} `, h('span', { className: 'cbcr-metaVal' }, account.id))
               : null,
           ),
           // `result.readAt` is written once per read, so this label changes only
@@ -520,152 +824,245 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** The add/edit form. A new account needs only a token. */
-    function AccountForm({ initial, accounts, onSubmit, onCancel, busy, orgChoices: givenChoices, t }) {
-      const editing = initial !== undefined
-      const [id, setId] = React.useState(initial?.id ?? '')
-      const [org, setOrg] = React.useState(initial?.org ?? '')
-      const [token, setToken] = React.useState('')
-      const [repo, setRepo] = React.useState(initial?.repo ?? '')
-      const [error, setError] = React.useState('')
-      const [badField, setBadField] = React.useState('')
-      const [advanced, setAdvanced] = React.useState(editing)
-      const tokenRef = React.useRef(null)
-      const fieldRefs = { id: React.useRef(null), org: React.useRef(null), token: React.useRef(null), repo: React.useRef(null) }
-      const errorId = `${NS}-form-error`
-      const orgChoices = givenChoices
-
-      // Opening the form is a navigation step: put the caret where typing starts
-      // and bring the form into view, so editing a lower card is not silent.
-      React.useEffect(() => {
-        const node = tokenRef.current
-        if (node !== null && typeof node.focus === 'function') {
-          node.focus({ preventScroll: true })
-          node.scrollIntoView?.({ block: 'nearest' })
+    /**
+     * The add/edit dialog.
+     *
+     * A new account needs a token and nothing else: the Host detects the
+     * organization and derives the label. The explicit fields stay behind a
+     * disclosure for the cases that need them, and Save stays disabled until
+     * something actually changed — the shipped Settings forms do the same.
+     */
+    function AccountForm({ mode, account, accounts, busy, error, orgChoices, onSubmit, onCancel, restoreTo, t }) {
+      const editing = mode === 'edit'
+      const initial = React.useRef(undefined)
+      if (initial.current === undefined) {
+        initial.current = {
+          id: editing ? account.id : '',
+          org: editing ? account.org : '',
+          repo: editing ? account.repo : '',
         }
-      }, [])
+      }
+      const [id, setId] = React.useState(initial.current.id)
+      const [org, setOrg] = React.useState(initial.current.org)
+      const [repo, setRepo] = React.useState(initial.current.repo)
+      const [token, setToken] = React.useState('')
+      const [advanced, setAdvanced] = React.useState(false)
+      const tokenRef = React.useRef(null)
+      const refs = {
+        id: React.useRef(null),
+        org: React.useRef(null),
+        repo: React.useRef(null),
+      }
+      const formId = React.useId()
+      const changed = token.trim().length > 0
+        || id.trim() !== initial.current.id
+        || org.trim() !== initial.current.org
+        || repo.trim() !== initial.current.repo
+      const [localError, setLocalError] = React.useState(undefined)
+      const fieldError = error?.field === undefined
+        ? undefined
+        : { field: error.field, message: errorText(t, error) }
+      const generalError = error === undefined || error.field !== undefined ? undefined : errorText(t, error)
+      const shown = localError ?? fieldError
 
-      /** Refuse one field: name it, and move focus there. */
+      /** Name one field's refusal and move focus there. */
       const refuse = (field, message) => {
-        setError(message)
-        setBadField(field)
-        fieldRefs[field]?.current?.focus?.()
+        setLocalError({ field, message })
+        if (field === 'token') tokenRef.current?.focus?.()
+        else refs[field]?.current?.focus?.()
       }
 
       const submit = event => {
-        event?.preventDefault?.()
+        event.preventDefault()
         const trimmedToken = token.trim()
-        if (!editing && trimmedToken.length === 0) { refuse('token', t('errTokenRequired')); return }
         const trimmedId = id.trim()
-        if (trimmedId.length > 0 && !/^[a-z][a-z0-9-]*$/.test(trimmedId)) { refuse('id', t('errIdFormat')); return }
-        if (!editing && trimmedId.length > 0 && accounts.some(account => account.id === trimmedId)) {
+        const trimmedOrg = org.trim()
+        const trimmedRepo = repo.trim()
+        if (trimmedToken.length === 0) {
+          // Creating needs a token; so does an account that never got one, or
+          // the edit would silently save a tokenless record that cannot read.
+          if (!editing) { refuse('token', t('errTokenRequired')); return }
+          if (!account.hasToken) { refuse('token', t('fieldTokenMissing')); return }
+        }
+        if (trimmedId.length > 0 && !LABEL_GRAMMAR.test(trimmedId)) { refuse('id', t('errIdFormat')); return }
+        if (trimmedId.length > 0 && accounts.some(entry => entry.id === trimmedId && (!editing || entry.id !== account.id))) {
           refuse('id', t('errDuplicateId'))
           return
         }
-        setError('')
-        setBadField('')
+        if (trimmedRepo.length > 0 && !REPO_GRAMMAR.test(trimmedRepo)) { refuse('repo', t('errRepoInvalid')); return }
+        setLocalError(undefined)
         onSubmit({
           id: trimmedId,
-          org: org.trim(),
+          org: trimmedOrg,
+          repo: trimmedRepo,
           token: trimmedToken,
-          repo: repo.trim(),
-          ...(editing ? { replaces: initial.id } : {}),
+          ...(editing ? { replaces: account.id } : {}),
         })
       }
 
-      /** One labelled field. */
-      const field = (name, label, hint, inputProps) => h('label', { className: 'cbcr-field' },
-        h('span', { className: 'cbcr-label' }, label),
-        h('input', {
-          ...inputProps,
-          className: 'cbcr-input',
-          ref: inputProps.ref ?? fieldRefs[name],
-          disabled: busy || inputProps.disabled === true,
-          'aria-invalid': badField === name ? 'true' : undefined,
-          'aria-describedby': badField === name ? errorId : (name === 'org' && orgChoices !== undefined ? orgId : undefined),
-        }),
-        hint === '' ? null : h('span', { className: 'cbcr-hint' }, hint),
-      )
-
-      return h('form', { className: 'cbcr-form', onSubmit: submit, noValidate: true },
-        div('cbcr-formTitle', null, t(editing ? 'editTitle' : 'addTitle')),
-        div('cbcr-grid', null,
-          field('token', t('fieldToken'), editing ? t('fieldTokenKeep') : t('fieldTokenHint'), {
-            value: token, type: 'password', autoComplete: 'new-password', required: !editing,
-            ref: tokenRef,
-            onChange: event => setToken(event.target.value),
+      /** One labelled field, its hint and its own error line. */
+      const field = (name, label, hint, inputProps) => {
+        const message = shown?.field === name ? shown.message : undefined
+        const hintId = `${NS}-hint-${name}`
+        const errorId = `${NS}-error-${name}`
+        return h('div', { className: 'cbcr-field' },
+          h('label', { className: 'cbcr-fieldLabel', htmlFor: `${NS}-field-${name}` }, label),
+          h('input', {
+            ...inputProps,
+            id: `${NS}-field-${name}`,
+            className: 'cbcr-input',
+            disabled: busy || inputProps.disabled === true,
+            'aria-invalid': message === undefined ? undefined : 'true',
+            'aria-describedby': message === undefined ? (hint === '' ? undefined : hintId) : errorId,
           }),
-        ),
-        editing ? null : h('div', { className: 'cbcr-hint' }, t('tokenHelp')),
-        orgChoices !== undefined && orgChoices.length > 1
-          ? h('div', { className: 'cbcr-field', id: `${NS}-form-orgs` },
-              h('span', { className: 'cbcr-label' }, t('pickOrg')),
-              h('div', { className: 'cbcr-choices' },
-                orgChoices.map(choice => h('button', {
-                  key: choice, type: 'button',
-                  className: org === choice ? 'cbcr-btn cbcr-btnPrimary' : 'cbcr-btn',
-                  onClick: () => setOrg(choice),
-                }, choice)),
-              ),
-            )
-          : null,
-        advanced
-          ? div('cbcr-grid', null,
-              field('org', t('fieldOrg'), t('fieldOrgHint'), {
-                value: org, spellCheck: false, autoComplete: 'off', placeholder: t('fieldOrgAuto'),
-                onChange: event => setOrg(event.target.value),
+          message === undefined
+            ? (hint === '' ? null : h('p', { className: 'cbcr-hint', id: hintId }, hint))
+            : h('p', { className: 'cbcr-fieldError', id: errorId }, message),
+        )
+      }
+
+      return h(Modal, {
+        title: t(editing ? 'editTitle' : 'addTitle'),
+        description: editing
+          ? t('editDescription').replace('{org}', account.org || account.id)
+          : t('addDescription'),
+        onClose: onCancel,
+        busy,
+        restoreTo,
+        t,
+        footer: [
+          h('button', {
+            key: 'cancel', type: 'button', className: 'cbcr-btn',
+            disabled: busy, onClick: onCancel,
+          }, t('cancel')),
+          h('button', {
+            key: 'save', type: 'submit', form: formId,
+            className: 'cbcr-btn cbcr-btnPrimary',
+            disabled: busy || !changed,
+          }, t(busy ? 'saving' : 'save')),
+        ],
+      },
+        h('form', { className: 'cbcr-form', id: formId, onSubmit: submit, noValidate: true },
+          generalError === undefined ? null : h('p', { className: 'cbcr-formError', role: 'alert' }, generalError),
+          div('cbcr-formGrid', null,
+            div('cbcr-span', null,
+              field('token', t('fieldToken'), editing
+                ? (account.hasToken ? t('fieldTokenKeep') : t('fieldTokenMissing'))
+                : t('fieldTokenHint'), {
+                value: token,
+                type: 'password',
+                autoComplete: 'new-password',
+                required: !editing,
+                ref: tokenRef,
+                'data-modal-autofocus': true,
+                onChange: event => { setToken(event.target.value); setLocalError(undefined) },
               }),
-              field('id', t('fieldId'), t('fieldIdHint'), {
-                value: id, disabled: editing, spellCheck: false, autoComplete: 'off', maxLength: 32,
-                placeholder: t('fieldIdAuto'),
-                onChange: event => setId(event.target.value),
-              }),
-              field('repo', t('fieldRepo'), t('fieldRepoHint'), {
-                value: repo, spellCheck: false, autoComplete: 'off',
-                onChange: event => setRepo(event.target.value),
-              }),
-            )
-          : h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnQuiet cbcr-btnInline',
-              onClick: () => setAdvanced(true),
-              'aria-expanded': 'false',
-            }, t(editing ? 'advancedEdit' : 'advancedAdd')),
-        error.length > 0 ? h('div', { className: 'cbcr-error', id: errorId, role: 'alert' }, error) : null,
-        div('cbcr-formActions', null,
-          h('button', { type: 'button', className: 'cbcr-btn', disabled: busy, onClick: onCancel }, t('cancel')),
-          h('button', { type: 'submit', className: 'cbcr-btn cbcr-btnPrimary', disabled: busy }, t(busy ? 'saving' : 'save')),
+            ),
+          ),
+          orgChoices !== undefined && orgChoices.length > 1
+            ? h('div', { className: 'cbcr-field' },
+                h('span', { className: 'cbcr-fieldLabel' }, t('pickOrg')),
+                div('cbcr-choices', null,
+                  orgChoices.map(choice => h('button', {
+                    key: choice, type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-choice',
+                    'data-selected': org === choice ? 'true' : 'false',
+                    'aria-pressed': org === choice ? 'true' : 'false',
+                    onClick: () => { setOrg(choice); setLocalError(undefined) },
+                  }, choice)),
+                ),
+              )
+            : null,
+          h('button', {
+            type: 'button',
+            className: 'cbcr-disclosure',
+            'aria-expanded': advanced ? 'true' : 'false',
+            'aria-controls': `${NS}-advanced`,
+            onClick: () => setAdvanced(value => !value),
+          }, h(Chevron), t('advanced')),
+          advanced
+            ? div('cbcr-formGrid', { id: `${NS}-advanced` },
+                field('org', t('fieldOrg'), t('fieldOrgHint'), {
+                  value: org, spellCheck: false, autoComplete: 'off',
+                  ref: refs.org,
+                  onChange: event => { setOrg(event.target.value); setLocalError(undefined) },
+                }),
+                field('id', t('fieldLabel'), t('fieldLabelHint'), {
+                  value: id, spellCheck: false, autoComplete: 'off', maxLength: LABEL_MAX,
+                  ref: refs.id,
+                  onChange: event => { setId(event.target.value); setLocalError(undefined) },
+                }),
+                div('cbcr-span', null,
+                  field('repo', t('fieldRepo'), t('fieldRepoHint'), {
+                    value: repo, spellCheck: false, autoComplete: 'off',
+                    ref: refs.repo,
+                    onChange: event => { setRepo(event.target.value); setLocalError(undefined) },
+                  }),
+                ),
+              )
+            : null,
         ),
       )
     }
 
+    /** The remove confirmation: title, consequence, Cancel/Remove. */
+    function RemoveDialog({ account, busy, error, onConfirm, onClose, restoreTo, t }) {
+      const name = account.org || account.id
+      return h(Modal, {
+        title: t('removeTitle').replace('{org}', name),
+        description: t('removeDescription'),
+        onClose,
+        busy,
+        restoreTo,
+        t,
+        footer: [
+          h('button', {
+            key: 'cancel', type: 'button', className: 'cbcr-btn',
+            'data-modal-autofocus': true, disabled: busy, onClick: onClose,
+          }, t('cancel')),
+          h('button', {
+            key: 'remove', type: 'button', className: 'cbcr-btn cbcr-btnDanger',
+            disabled: busy, onClick: onConfirm,
+          }, t(busy ? 'removing' : 'remove')),
+        ],
+      }, error === undefined ? undefined : h('p', { className: 'cbcr-formError', role: 'alert' }, errorText(t, error)))
+    }
+
     /** The settings page. */
     function CreditsPage({ t }) {
-      // `undefined` = the first read has not settled; `null` = it failed.
-      const [accounts, setAccounts] = React.useState(undefined)
+      // `undefined` = the first read has not settled; `false` = it failed.
+      const [loaded, setLoaded] = React.useState(undefined)
+      const [accounts, setAccounts] = React.useState([])
       const [results, setResults] = React.useState({})
-      const [readingIds, setReadingIds] = React.useState([])
+      // '' | '*' (the whole page) | one account id.
+      const [reading, setReading] = React.useState('')
+      // A read that failed after the page had a list; the cards keep their last
+      // reading and this line says the numbers are not current.
+      const [banner, setBanner] = React.useState(undefined)
+      // One open dialog at a time: { kind: 'add' } | { kind: 'edit' | 'remove', account }.
+      const [surface, setSurface] = React.useState(undefined)
+
       const [saving, setSaving] = React.useState(false)
-      const [form, setForm] = React.useState(undefined)
-      const [error, setError] = React.useState(undefined)
-      const [confirming, setConfirming] = React.useState('')
+      const [formError, setFormError] = React.useState(undefined)
       const [orgChoices, setOrgChoices] = React.useState(undefined)
       // Every read carries a generation; a response older than the newest one
       // is dropped, so a slow full refresh can never overwrite a newer save.
       const generation = React.useRef(0)
+      const accountsRef = React.useRef(accounts)
+      accountsRef.current = accounts
+      /** The control that opened the current dialog, so focus goes back to it. */
+      const openerRef = React.useRef(null)
 
-      const list = accounts ?? []
-      const reading = readingIds.length > 0
+      const isReading = id => reading === '*' || reading === id
 
       /** Apply one read response to the page. */
       const applyRead = React.useCallback((body, only) => {
-        if (body.accounts !== undefined) setAccounts(body.accounts)
+        if (Array.isArray(body.accounts)) setAccounts(body.accounts)
         const readAt = typeof body.readAt === 'number' ? body.readAt : Date.now()
         setResults(current => {
           const next = only === undefined ? {} : { ...current }
           for (const item of body.results ?? []) next[item.id] = { ...item, readAt }
           return next
         })
-        setError(undefined)
       }, [])
 
       /**
@@ -675,194 +1072,218 @@ window.__ModuleLoader__.load({
       const read = React.useCallback(async only => {
         const mine = generation.current + 1
         generation.current = mine
-        setReadingIds(only === undefined ? ['*'] : [only])
+        setReading(only === undefined ? '*' : only)
         try {
           const body = await callHost({ op: 'read', ...(only === undefined ? {} : { id: only }) })
           if (generation.current !== mine) return
           if (body.ok !== true) {
-            // A failed read is a terminal state for the page, not a silent no-op:
-            // name it, and mark the accounts it covered so no card keeps saying
-            // "reading" forever.
-            const targets = only === undefined ? list.map(account => account.id) : [only]
+            // A failed read is a terminal state for the cards it covered, not a
+            // silent no-op: name it, and stop claiming those cards are reading.
+            const code = body.code ?? body.error ?? 'network'
+            const targets = only === undefined ? accountsRef.current.map(entry => entry.id) : [only]
             setResults(current => {
               const next = { ...current }
-              for (const id of targets) {
-                next[id] = { ok: false, code: body.code ?? body.error, readAt: Date.now() }
-              }
+              for (const id of targets) next[id] = { ok: false, code, readAt: Date.now() }
               return next
             })
-            setError(body.code ?? body.error ?? 'network')
+            // A page-wide failure gets the page-level line; a single-card retry
+            // reports on that card, where the user pressed.
+            if (only === undefined) setBanner(code)
             return
           }
           applyRead(body, only)
+          setLoaded(true)
+          setBanner(undefined)
         } finally {
-          if (generation.current === mine) setReadingIds([])
+          if (generation.current === mine) setReading('')
         }
-      }, [applyRead, list])
+      }, [applyRead])
 
-      // The mount read. An empty dependency list: the page reads once when it
-      // appears, and again only when the user asks.
+      // The mount read. One dependency: the page reads once when it appears,
+      // and again only when the user asks.
       React.useEffect(() => {
         let live = true
         void (async () => {
           const body = await callHost({ op: 'read' })
           if (!live) return
           if (body.ok !== true) {
-            setAccounts(null)
-            setError(body.code ?? body.error ?? 'network')
+            setLoaded(false)
+            setBanner(body.code ?? body.error ?? 'network')
             return
           }
           applyRead(body, undefined)
+          setLoaded(true)
         })()
         return () => { live = false }
       }, [applyRead])
 
-      // An armed Remove disarms on its own, and on Escape: it is a confirmation,
-      // not a mode.
-      React.useEffect(() => {
-        if (confirming === '') return undefined
-        const timer = setTimeout(() => setConfirming(''), CONFIRM_MS)
-        const onKey = event => { if (event.key === 'Escape') setConfirming('') }
-        document.addEventListener('keydown', onKey)
-        return () => {
-          clearTimeout(timer)
-          document.removeEventListener('keydown', onKey)
-        }
-      }, [confirming])
+      /**
+       * Open one dialog, clearing whatever the previous one reported.
+       * @param {{ kind: string, account?: Record<string, any> }} next - what to show.
+       * @param {Element} [opener] - the control that asked for it.
+       */
+      const open = (next, opener) => {
+        openerRef.current = opener ?? null
+        setFormError(undefined)
+        setOrgChoices(undefined)
+        setSurface(next)
+      }
+
+      /** Close the open dialog, unless it is mid-write. */
+      const close = () => {
+        if (saving) return
+        setSurface(undefined)
+        setFormError(undefined)
+        setOrgChoices(undefined)
+      }
 
       const save = async payload => {
         setSaving(true)
-        setError(undefined)
+        setFormError(undefined)
         const body = await callHost({ op: 'save', ...payload })
         setSaving(false)
         if (body.ok !== true) {
           // A token that reaches several organizations comes back with the list
-          // instead of a verdict: re-run the save against the chosen one rather
-          // than making the user discover the name themselves.
+          // instead of a verdict: ask which one rather than guessing.
           if (body.error === 'org-ambiguous' && Array.isArray(body.orgs) && body.orgs.length > 0) {
             if (body.orgs.length === 1) {
               await save({ ...payload, org: body.orgs[0] })
               return
             }
+            // The picker below the field already explains itself, so the form
+            // does not also print a sentence saying the same thing.
             setOrgChoices(body.orgs)
-            setError('org-ambiguous')
+            setFormError(undefined)
             return
           }
-          setError(body.code ?? body.error)
+          const code = body.code ?? body.error
+          setFormError({ code, field: body.field ?? FIELD_OF_CODE[code] })
           return
         }
+        setSurface(undefined)
         setOrgChoices(undefined)
         setAccounts(body.accounts)
-        setForm(undefined)
-        void read(payload.id)
+        if (typeof body.id === 'string' && body.id.length > 0) void read(body.id)
       }
 
       const remove = async account => {
-        if (confirming !== account.id) {
-          setConfirming(account.id)
-          return
-        }
-        setConfirming('')
         setSaving(true)
-        setError(undefined)
+        setFormError(undefined)
         const body = await callHost({ op: 'remove', id: account.id })
         setSaving(false)
-        if (body.ok !== true) { setError(body.code ?? body.error); return }
+        if (body.ok !== true) {
+          setFormError({ code: body.code ?? body.error })
+          return
+        }
+        setSurface(undefined)
         setAccounts(body.accounts)
         setResults(current => {
           const next = { ...current }
           delete next[account.id]
           return next
         })
-        if (form !== undefined && form !== null && form.id === account.id) setForm(undefined)
       }
 
-      // The first read has not settled: say so instead of claiming there are no
-      // accounts, which is a different fact.
-      if (accounts === undefined) {
-        return div('cbcr-page', { role: 'region', 'aria-label': t('title') },
-          div('cbcr-head', null,
-            div('cbcr-headCopy', null,
-              div('cbcr-title', null, t('title')),
-              div('cbcr-subtitle', null, t('subtitle')),
-            ),
-          ),
+      /** The page header, the same in every state. */
+      const head = () => div('cbcr-head', null,
+        div('cbcr-headCopy', null,
+          h('h2', { className: 'cbcr-title' }, t('title')),
+          h('p', { className: 'cbcr-intro' }, t('intro')),
+        ),
+        div('cbcr-headActions', null,
+          loaded === true && accounts.length > 0
+            ? h('span', { className: 'cbcr-count' }, t('count').replace('{count}', String(accounts.length)))
+            : null,
+          loaded === true
+            ? h('button', {
+                type: 'button', className: 'cbcr-btn', disabled: reading !== '',
+                onClick: () => { void read(undefined) },
+              }, t(reading === '*' ? 'refreshing' : 'refresh'))
+            : null,
+          loaded === true
+            ? h('button', {
+                type: 'button', className: 'cbcr-btn cbcr-btnPrimary',
+                disabled: saving, onClick: event => open({ kind: 'add' }, event.currentTarget),
+              }, t('add'))
+            : null,
+        ),
+      )
+
+      const page = children => div('cbcr-page', { role: 'region', 'aria-label': t('nav') }, head(), ...children)
+
+      if (loaded === undefined) {
+        return page([
           div('cbcr-empty', null, div('cbcr-emptyHint', { role: 'status' }, t('loading'))),
-        )
+        ])
       }
 
-      if (accounts === null) {
-        return div('cbcr-page', { role: 'region', 'aria-label': t('title') },
-          div('cbcr-head', null,
-            div('cbcr-headCopy', null,
-              div('cbcr-title', null, t('title')),
-              div('cbcr-subtitle', null, t('subtitle')),
-            ),
-            div('cbcr-headActions', null,
-              h('button', { type: 'button', className: 'cbcr-btn', onClick: () => { void read(undefined) } }, t('retry')),
-            ),
-          ),
+      if (loaded === false) {
+        return page([
           div('cbcr-empty', null,
             div('cbcr-emptyTitle', { role: 'alert' }, t('loadFailedTitle')),
             div('cbcr-emptyHint', null, t('loadFailedHint')),
+            div('cbcr-emptyAction', null,
+              h('button', {
+                type: 'button', className: 'cbcr-btn',
+                disabled: reading !== '',
+                onClick: () => { void read(undefined) },
+              }, t(reading === '*' ? 'refreshing' : 'retry')),
+            ),
           ),
-        )
+        ])
       }
 
-      return div('cbcr-page', { role: 'region', 'aria-label': t('title') },
-        div('cbcr-head', null,
-          div('cbcr-headCopy', null,
-            div('cbcr-title', null, t('title')),
-            div('cbcr-subtitle', null, t('subtitle')),
-          ),
-          div('cbcr-headActions', null,
-            list.length > 0 ? h('span', { className: 'cbcr-count' }, `${t('totalAccounts')} ${list.length}`) : null,
-            h('button', {
-              type: 'button', className: 'cbcr-btn', disabled: reading || list.length === 0,
-              onClick: () => { void read(undefined) },
-            }, t(reading ? 'refreshing' : 'refresh')),
-            // Toggling rather than disabling keeps focus on a control that is
-            // still there; an open form shows its own Cancel.
-            h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnPrimary',
-              'aria-expanded': form !== undefined ? 'true' : 'false',
-              disabled: saving || form !== undefined,
-              onClick: () => { setConfirming(''); setError(undefined); setForm(null) },
-            }, t('add')),
-          ),
-        ),
-        error !== undefined
-          ? h('div', { className: 'cbcr-error', role: 'alert' }, errorText(t, { code: error }))
-          : null,
-        form !== undefined
-          ? h(AccountForm, {
-              key: form === null ? 'new' : form.id,
-              initial: form === null ? undefined : form,
-              accounts: list, busy: saving, t,
-              orgChoices,
-              onSubmit: participant => { void save(participant) },
-              onCancel: () => { setForm(undefined); setOrgChoices(undefined) },
-            })
-          : null,
-        list.length === 0
+      return page([
+        banner === undefined
+          ? null
+          : h('div', { className: 'cbcr-banner', role: 'alert' }, errorText(t, { code: banner })),
+        accounts.length === 0
           ? div('cbcr-empty', null,
               div('cbcr-emptyTitle', null, t('empty')),
               div('cbcr-emptyHint', null, t('emptyHint')),
             )
-          : list.map(account => h(AccountCard, {
-              key: account.id,
-              account,
-              result: results[account.id],
-              reading: readingIds.includes(account.id) || readingIds.includes('*'),
+          : div('cbcr-cards', null,
+              accounts.map(account => h(AccountCard, {
+                key: account.id,
+                account,
+                result: results[account.id],
+                reading: isReading(account.id),
+                busy: saving,
+                t,
+                onRetry: id => { void read(id) },
+                onEdit: (target, opener) => open({ kind: 'edit', account: target }, opener),
+                onRemove: (target, opener) => open({ kind: 'remove', account: target }, opener),
+              })),
+            ),
+        surface?.kind === 'add' || surface?.kind === 'edit'
+          ? h(AccountForm, {
+              key: surface.kind === 'add' ? 'add' : surface.account.id,
+              mode: surface.kind,
+              account: surface.account,
+              accounts,
               busy: saving,
+              error: formError,
+              orgChoices,
+              onSubmit: payload => { void save(payload) },
+              onCancel: close,
+              restoreTo: openerRef,
               t,
-              onRefresh: id => { void read(id) },
-              onEdit: target => { setConfirming(''); setError(undefined); setForm(target) },
-              onRemove: target => { void remove(target) },
-              confirming: confirming === account.id,
-            })),
-        h('span', { className: 'cbcr-sr', 'aria-live': 'polite' }, reading ? t('loading') : ''),
-      )
+            })
+          : null,
+        surface?.kind === 'remove'
+          ? h(RemoveDialog, {
+              key: surface.account.id,
+              account: surface.account,
+              busy: saving,
+              error: formError,
+              onConfirm: () => { void remove(surface.account) },
+              onClose: close,
+              restoreTo: openerRef,
+              t,
+            })
+          : null,
+        h('span', { className: 'cbcr-sr', 'aria-live': 'polite' }, reading === '*' ? t('reading') : ''),
+      ])
     }
 
     /**
