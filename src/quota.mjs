@@ -13,17 +13,36 @@
 /** Default CNB API origin. */
 export const CNB_API_BASE = 'https://api.cnb.cool'
 
-/** A quota read failure whose `message` is already safe to show to a person. */
+/**
+ * Stable failure codes. The Host returns one of these and the page localizes
+ * it, so an English reader never meets a Chinese sentence and the wording can
+ * change without a Host edit.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const QUOTA_ERRORS = Object.freeze({
+  ORG_MISSING: 'org-missing',
+  TOKEN_MISSING: 'token-missing',
+  NO_FETCH: 'no-fetch',
+  TIMEOUT: 'timeout',
+  NETWORK: 'network',
+  FORBIDDEN: 'forbidden',
+  NOT_FOUND: 'not-found',
+  HTTP: 'http',
+  BAD_BODY: 'bad-body',
+})
+
+/** A quota read failure carrying a stable code plus bounded detail. */
 export class QuotaError extends Error {
   /**
-   * @param {string} message - human-readable reason, no stack noise.
-   * @param {{ status?: number, kind?: 'http' | 'network' | 'shape' }} [detail] - machine-readable cause.
+   * @param {string} message - developer-facing description (logged, not shown as-is).
+   * @param {{ code: string, status?: number, detail?: string }} options - machine-readable cause.
    */
-  constructor(message, detail = {}) {
+  constructor(message, options) {
     super(message)
     this.name = 'QuotaError'
-    this.status = detail.status
-    this.kind = detail.kind ?? 'network'
+    this.code = options.code
+    this.status = options.status
+    this.detail = options.detail
   }
 }
 
@@ -48,40 +67,38 @@ async function readCharge(base, org, token, kind, timeoutMs, fetchImpl) {
   } catch (error) {
     const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError'
     throw new QuotaError(
-      timedOut ? `请求超时（${timeoutMs}ms）` : `无法连接 CNB（${describeNetworkError(error)}）`,
-      { kind: 'network' },
+      `/${kind}: ${timedOut ? 'timeout' : 'transport failure'}`,
+      { code: timedOut ? QUOTA_ERRORS.TIMEOUT : QUOTA_ERRORS.NETWORK, detail: transportDetail(error) },
     )
   }
   if (!response.ok) {
-    const hint = response.status === 401 || response.status === 403
-      ? '令牌无效或无权读取该组织额度'
-      : response.status === 404
-        ? '组织不存在或额度接口不可用'
-        : '读取额度失败'
-    throw new QuotaError(`${hint}（HTTP ${response.status}）`, { kind: 'http', status: response.status })
+    const code = response.status === 401 || response.status === 403
+      ? QUOTA_ERRORS.FORBIDDEN
+      : response.status === 404 ? QUOTA_ERRORS.NOT_FOUND : QUOTA_ERRORS.HTTP
+    throw new QuotaError(`/${kind}: HTTP ${response.status}`, { code, status: response.status })
   }
   let body
   try {
     body = await response.json()
   } catch {
-    throw new QuotaError('额度接口返回了无法解析的内容', { kind: 'shape' })
+    throw new QuotaError(`/${kind}: unparseable body`, { code: QUOTA_ERRORS.BAD_BODY })
   }
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new QuotaError('额度接口返回了意外的数据结构', { kind: 'shape' })
+    throw new QuotaError(`/${kind}: unexpected shape`, { code: QUOTA_ERRORS.BAD_BODY })
   }
   return body
 }
 
 /**
  * @param {unknown} error - a thrown fetch rejection.
- * @returns {string} a short cause tag without stack text.
+ * @returns {string | undefined} a short cause tag without stack text.
  */
-function describeNetworkError(error) {
+function transportDetail(error) {
   const cause = error?.cause
   const code = cause?.code ?? error?.code
-  if (typeof code === 'string' && code.length > 0) return code
-  if (cause instanceof Error && cause.message) return cause.message
-  return '网络错误'
+  if (typeof code === 'string' && code.length > 0) return code.slice(0, 40)
+  const message = cause instanceof Error ? cause.message : error?.message
+  return typeof message === 'string' ? message.slice(0, 80) : undefined
 }
 
 /** @param {unknown} value - raw milli-credit field. @returns {number} credits. */
@@ -146,15 +163,83 @@ function round(value) {
  *   fetchImpl?: typeof fetch,
  * }} request - the account to read.
  * @returns {Promise<ReturnType<typeof normalize>>} the normalized snapshot.
- * @throws {QuotaError} with a message fit for the Settings page.
+ * @throws {QuotaError} with a stable `code` the page localizes.
  */
 export async function fetchQuota({ org, token, base = CNB_API_BASE, timeoutMs = 15_000, fetchImpl = globalThis.fetch }) {
-  if (typeof org !== 'string' || org.length === 0) throw new QuotaError('组织标识为空', { kind: 'shape' })
-  if (typeof token !== 'string' || token.length === 0) throw new QuotaError('未配置 CNB 令牌', { kind: 'shape' })
-  if (typeof fetchImpl !== 'function') throw new QuotaError('当前运行环境没有 fetch', { kind: 'shape' })
+  if (typeof org !== 'string' || org.length === 0) {
+    throw new QuotaError('org is empty', { code: QUOTA_ERRORS.ORG_MISSING })
+  }
+  if (typeof token !== 'string' || token.length === 0) {
+    throw new QuotaError('token is empty', { code: QUOTA_ERRORS.TOKEN_MISSING })
+  }
+  if (typeof fetchImpl !== 'function') throw new QuotaError('no fetch', { code: QUOTA_ERRORS.NO_FETCH })
   const [quota, volume] = await Promise.all([
     readCharge(base, org, token, 'quota', timeoutMs, fetchImpl),
     readCharge(base, org, token, 'volume', timeoutMs, fetchImpl),
   ])
   return normalize(org, quota, volume)
+}
+
+/**
+ * Discover the organizations a CNB token can see, so adding an account needs
+ * only the token itself: a personal token is scoped to the orgs its owner
+ * belongs to, and `/user/groups` lists exactly those.
+ *
+ * A token that belongs to several orgs returns several groups; the caller
+ * either takes the only one or asks which. A token that sees none is not
+ * necessarily useless — the account may reach an org by other means — so this
+ * reports the count rather than insisting.
+ *
+ * @param {{
+ *   token: string,
+ *   base?: string,
+ *   timeoutMs?: number,
+ *   fetchImpl?: typeof fetch,
+ * }} request - the token to inspect.
+ * @returns {Promise<Array<{ name: string, path: string }>>} the visible orgs, ordered by name.
+ * @throws {QuotaError} with a stable `code`.
+ */
+export async function discoverOrgs({ token, base = CNB_API_BASE, timeoutMs = 15_000, fetchImpl = globalThis.fetch }) {
+  if (typeof token !== 'string' || token.length === 0) {
+    throw new QuotaError('token is empty', { code: QUOTA_ERRORS.TOKEN_MISSING })
+  }
+  if (typeof fetchImpl !== 'function') throw new QuotaError('no fetch', { code: QUOTA_ERRORS.NO_FETCH })
+  const url = `${base}/user/groups`
+  let response
+  try {
+    response = await fetchImpl(url, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  } catch (error) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+    throw new QuotaError(
+      `/user/groups: ${timedOut ? 'timeout' : 'transport failure'}`,
+      { code: timedOut ? QUOTA_ERRORS.TIMEOUT : QUOTA_ERRORS.NETWORK, detail: transportDetail(error) },
+    )
+  }
+  if (!response.ok) {
+    const code = response.status === 401 || response.status === 403
+      ? QUOTA_ERRORS.FORBIDDEN
+      : QUOTA_ERRORS.HTTP
+    throw new QuotaError(`/user/groups: HTTP ${response.status}`, { code, status: response.status })
+  }
+  let body
+  try {
+    body = await response.json()
+  } catch {
+    throw new QuotaError('/user/groups: unparseable body', { code: QUOTA_ERRORS.BAD_BODY })
+  }
+  if (!Array.isArray(body)) throw new QuotaError('/user/groups: unexpected shape', { code: QUOTA_ERRORS.BAD_BODY })
+  const groups = []
+  const seen = new Set()
+  for (const entry of body) {
+    if (entry === null || typeof entry !== 'object') continue
+    const path = typeof entry.path === 'string' && entry.path.length > 0 ? entry.path
+      : typeof entry.name === 'string' ? entry.name : ''
+    if (path.length === 0 || seen.has(path)) continue
+    seen.add(path)
+    groups.push({ name: typeof entry.name === 'string' ? entry.name : path, path })
+  }
+  return groups.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }

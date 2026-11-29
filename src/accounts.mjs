@@ -7,6 +7,9 @@
  * credential seam's segment grammar (`[a-z][a-z0-9-]*`). Refusing an invalid id
  * here keeps a bad edit from becoming a crash deeper in the record store.
  *
+ * Failures carry a stable `code`; the page owns the wording, so one Host can
+ * serve every locale without hard-coding a sentence.
+ *
  * @module dsh-cbn-credits/accounts
  */
 
@@ -16,17 +19,40 @@ const ACCOUNT_ID = /^[a-z][a-z0-9-]*$/
 /** A CNB organization slug as it appears in an `org/repo` path. */
 const ORG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
+/** A `org/repo` pair. */
+const REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
+
+/** A CNB personal access token as this plugin accepts it. */
+const TOKEN = /^[A-Za-z0-9_-]{8,512}$/
+
 /** Longest accepted id, so a display name stays a label and not a paragraph. */
 export const ACCOUNT_ID_MAX = 32
+
+/**
+ * Stable refusal codes for {@link validateAccount}. The page maps each to
+ * localized copy.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const ACCOUNT_ERRORS = Object.freeze({
+  ID_FORMAT: 'id-format',
+  ID_TOO_LONG: 'id-too-long',
+  ORG_INVALID: 'org-invalid',
+  TOKEN_REQUIRED: 'token-required',
+  TOKEN_INVALID: 'token-invalid',
+  REPO_INVALID: 'repo-invalid',
+})
 
 /** A validated account edit refused by {@link validateAccount}. */
 export class AccountError extends Error {
   /**
-   * @param {string} message - why the edit was refused, shown to the user.
+   * @param {string} code - one of {@link ACCOUNT_ERRORS}.
+   * @param {string} [field] - the field the refusal names, for form focus.
    */
-  constructor(message) {
-    super(message)
+  constructor(code, field) {
+    super(`account rejected: ${code}`)
     this.name = 'AccountError'
+    this.code = code
+    this.field = field
   }
 }
 
@@ -38,7 +64,29 @@ export class AccountError extends Error {
 export const text = value => (typeof value === 'string' ? value.trim() : '')
 
 /**
+ * Derive a display id from an organization slug: lowercase, and only the
+ * characters the id grammar allows. An org whose derived id starts with a digit
+ * gets a letter prefix so the result is always accepted.
+ * @param {string} org - the organization slug.
+ * @returns {string} a valid, best-effort account id.
+ */
+export function deriveId(org) {
+  const base = text(org)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, ACCOUNT_ID_MAX)
+  if (base.length === 0) return ''
+  return /^[a-z]/.test(base) ? base : `a-${base}`.slice(0, ACCOUNT_ID_MAX)
+}
+
+/**
  * Validate one account as the Settings page submits it.
+ *
+ * Only the token is strictly required to create an account: the organization
+ * is discovered from the token, and the id is derived from the organization.
+ * Both may still be given explicitly, and an edit inherits whatever it omits.
+ *
  * @param {{
  *   id?: unknown,
  *   org?: unknown,
@@ -46,27 +94,26 @@ export const text = value => (typeof value === 'string' ? value.trim() : '')
  *   repo?: unknown,
  * }} input - the submitted fields.
  * @param {{ requireToken: boolean }} options - whether a token must be present (create) or may be inherited (update).
- * @returns {{ id: string, org: string, token: string, repo: string }} the normalized account.
- * @throws {AccountError} when a field is missing or malformed.
+ * @returns {{ id: string, org: string, token: string, repo: string }} the normalized account; `id`/`org` may be `''` when omitted, which the caller resolves.
+ * @throws {AccountError} when a supplied field is malformed, or a required one is absent.
  */
 export function validateAccount(input, { requireToken }) {
-  const id = text(input?.id)
-  if (!ACCOUNT_ID.test(id)) {
-    throw new AccountError('账号 ID 只能是小写字母开头，由小写字母、数字和连字符组成')
+  const rawId = text(input?.id)
+  if (rawId.length > 0) {
+    if (!ACCOUNT_ID.test(rawId)) throw new AccountError(ACCOUNT_ERRORS.ID_FORMAT, 'id')
+    if (rawId.length > ACCOUNT_ID_MAX) throw new AccountError(ACCOUNT_ERRORS.ID_TOO_LONG, 'id')
   }
-  if (id.length > ACCOUNT_ID_MAX) throw new AccountError(`账号 ID 最长 ${ACCOUNT_ID_MAX} 个字符`)
   const org = text(input?.org)
-  if (!ORG.test(org)) throw new AccountError('请填写 CNB 组织标识（如 dawn2766）')
+  if (org.length > 0 && !ORG.test(org)) throw new AccountError(ACCOUNT_ERRORS.ORG_INVALID, 'org')
   const token = text(input?.token)
-  if (requireToken && token.length === 0) throw new AccountError('请填写 CNB 个人访问令牌')
-  if (token.length > 0 && !/^[A-Za-z0-9_-]{8,512}$/.test(token)) {
-    throw new AccountError('令牌格式不正确')
+  if (token.length === 0) {
+    if (requireToken) throw new AccountError(ACCOUNT_ERRORS.TOKEN_REQUIRED, 'token')
+  } else if (!TOKEN.test(token)) {
+    throw new AccountError(ACCOUNT_ERRORS.TOKEN_INVALID, 'token')
   }
   const repo = text(input?.repo)
-  if (repo.length > 0 && !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repo)) {
-    throw new AccountError('仓库需写成 组织/仓库 的形式')
-  }
-  return { id, org, token, repo }
+  if (repo.length > 0 && !REPO.test(repo)) throw new AccountError(ACCOUNT_ERRORS.REPO_INVALID, 'repo')
+  return { id: rawId, org, token, repo }
 }
 
 /**

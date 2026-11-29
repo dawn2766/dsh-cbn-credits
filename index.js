@@ -14,8 +14,8 @@
  * @module dsh-cbn-credits
  */
 
-import { AccountError, validateAccount } from './src/accounts.mjs'
-import { fetchQuota, QuotaError } from './src/quota.mjs'
+import { AccountError, deriveId, validateAccount } from './src/accounts.mjs'
+import { discoverOrgs, fetchQuota, QuotaError, QUOTA_ERRORS } from './src/quota.mjs'
 import { AccountStore } from './src/store.mjs'
 
 export const name = 'dsh-cbn-credits'
@@ -167,7 +167,31 @@ function admitted(request, response, connection) {
  */
 export function apply(ctx, config) {
   const defaultBase = isOrigin(config?.base) ? config.base : DEFAULT_BASE
-  const store = new AccountStore(ctx)
+  // `inject` covers the normal case; this guard covers a composition that mounts
+  // the row without a credential store. Reporting it once is better than a 500
+  // on every request, and the route answers with a stable code either way.
+  const credentialsOf = () => {
+    try {
+      return typeof ctx.get === 'function' ? ctx.get('credentials') : ctx.credentials
+    } catch {
+      return undefined
+    }
+  }
+  const credentials = credentialsOf()
+  if (credentials === undefined || typeof credentials.readRecord !== 'function') {
+    ctx.logger?.warn?.('[dsh-cbn-credits] no credential store is mounted; accounts cannot be read or saved')
+    ctx.inject(['webServer'], webCtx => {
+      webCtx.effect(() => webCtx.webServer.register({
+        kind: 'exact',
+        path: ROUTE,
+        handler: (request, response) => {
+          respond(response, 200, { ok: false, code: 'no-credentials' })
+        },
+      }), 'dsh-cbn-credits: unavailable route')
+    })
+    return
+  }
+  const store = new AccountStore({ ...ctx, credentials })
   const connection = connectionOf(ctx)
 
   /**
@@ -180,37 +204,48 @@ export function apply(ctx, config) {
   }
 
   /**
-   * The `quota` operation: read every configured account concurrently and
-   * report per-account outcomes, so one unreachable account never blanks the
-   * whole page.
+   * The `read` operation: the page's one mount call. It returns the account
+   * list and every quota reading together, so opening the page costs one round
+   * trip instead of two. An account that fails carries its code and the others
+   * still report.
    * @param {{ id?: unknown }} input - optional account id to read alone.
    * @returns {Promise<Record<string, unknown>>} the response body.
    */
-  const quota = async input => {
+  const read = async input => {
     const document = await store.read()
+    const publicState = AccountStore.publicState(document, defaultBase)
     const only = typeof input?.id === 'string' && input.id.length > 0 ? input.id : undefined
     const targets = only === undefined ? document.accounts : document.accounts.filter(a => a.id === only)
     if (only !== undefined && targets.length === 0) {
-      return { ok: false, error: 'account-not-found' }
+      return { ok: false, error: 'account-not-found', ...publicState }
     }
     const base = document.base.length > 0 ? document.base : defaultBase
     const results = await Promise.all(targets.map(async account => {
       if (account.token.length === 0) {
-        return { id: account.id, ok: false, error: '未配置 CNB 令牌' }
+        return { id: account.id, ok: false, code: QUOTA_ERRORS.TOKEN_MISSING }
       }
       try {
         const snapshot = await fetchQuota({ org: account.org, token: account.token, base, timeoutMs: TIMEOUT_MS })
         return { id: account.id, ok: true, snapshot }
       } catch (error) {
-        const message = error instanceof QuotaError ? error.message : '读取额度失败'
-        return { id: account.id, ok: false, error: message, status: error?.status }
+        return {
+          id: account.id,
+          ok: false,
+          code: error instanceof QuotaError ? error.code : QUOTA_ERRORS.NETWORK,
+          status: error?.status,
+          detail: error?.detail,
+        }
       }
     }))
-    return { ok: true, readAt: Date.now(), results }
+    return { ok: true, readAt: Date.now(), results, ...publicState }
   }
 
   /**
    * The `save` operation: create or replace one account.
+   *
+   * A new account needs only a token. The organization is discovered from it
+   * (`/user/groups`), and the id is derived from the organization; both may be
+   * given explicitly instead, and an edit inherits whatever it leaves out.
    * @param {Record<string, unknown>} input - submitted fields.
    * @returns {Promise<Record<string, unknown>>} the response body.
    */
@@ -222,26 +257,65 @@ export function apply(ctx, config) {
     try {
       account = validateAccount(input, { requireToken: existing === undefined })
     } catch (error) {
-      if (error instanceof AccountError) return { ok: false, error: error.message }
+      if (error instanceof AccountError) {
+        return { ok: false, error: error.code, field: error.field }
+      }
       throw error
     }
     const token = account.token.length > 0 ? account.token : (existing?.token ?? '')
+
+    // The organization: explicit wins, then the stored one, then discovery.
+    let org = account.org.length > 0 ? account.org : (existing?.org ?? '')
+    let discovered
+    if (org.length === 0) {
+      if (token.length === 0) return { ok: false, error: 'token-required', field: 'token' }
+      try {
+        const groups = await discoverOrgs({ token, base: document.base || defaultBase, timeoutMs: TIMEOUT_MS })
+        if (groups.length === 0) return { ok: false, error: 'org-undiscoverable', field: 'org' }
+        if (groups.length > 1) {
+          // More than one organization behind this token: let the page ask
+          // which, rather than guessing and metering the wrong account.
+          return { ok: false, error: 'org-ambiguous', orgs: groups.map(group => group.path) }
+        }
+        org = groups[0].path
+        discovered = org
+      } catch (error) {
+        if (error instanceof QuotaError) {
+          return { ok: false, error: error.code, field: 'org' }
+        }
+        throw error
+      }
+    }
+
+    // The id: explicit wins, then the stored one, then derived from the org.
+    const id = account.id.length > 0 ? account.id : (existing?.id ?? deriveId(org))
+    if (!/^[a-z][a-z0-9-]*$/.test(id)) return { ok: false, error: 'id-format', field: 'id' }
+
     const next = {
-      ...account,
+      id,
+      org,
       token,
+      repo: account.repo.length > 0 ? account.repo : (existing?.repo ?? ''),
     }
     if (existing === undefined && document.accounts.length >= MAX_ACCOUNTS) {
-      return { ok: false, error: `最多支持 ${MAX_ACCOUNTS} 个账号` }
+      return { ok: false, error: 'too-many-accounts', limit: MAX_ACCOUNTS }
+    }
+    if (existing === undefined && document.accounts.some(entry => entry.id === id)) {
+      return { ok: false, error: 'duplicate-id', field: 'id' }
     }
     const accounts = document.accounts
-      .filter(entry => entry.id !== replaced && entry.id !== account.id)
+      .filter(entry => entry.id !== replaced && entry.id !== id)
       .concat(next)
     const written = await store.update(current => ({
       ...current,
       base: typeof input?.base === 'string' && isOrigin(input.base) ? input.base : current.base,
       accounts,
     }))
-    return { ok: true, ...AccountStore.publicState(written, defaultBase) }
+    return {
+      ok: true,
+      ...AccountStore.publicState(written, defaultBase),
+      ...(discovered === undefined ? {} : { org: discovered, id }),
+    }
   }
 
   /**
@@ -251,7 +325,7 @@ export function apply(ctx, config) {
    */
   const remove = async input => {
     const id = typeof input?.id === 'string' ? input.id : ''
-    if (id.length === 0) return { ok: false, error: '缺少账号 ID' }
+    if (id.length === 0) return { ok: false, error: 'id-missing' }
     const written = await store.update(current => ({
       ...current,
       accounts: current.accounts.filter(account => account.id !== id),
@@ -260,7 +334,7 @@ export function apply(ctx, config) {
   }
 
   /** Operation table the route dispatches through. */
-  const operations = { state, quota, save, remove }
+  const operations = { read, save, remove }
 
   /**
    * @param {import('node:http').IncomingMessage} request - incoming request.

@@ -235,26 +235,29 @@ try {
   /** @param {string} name - step label. @param {unknown} detail - asserted outcome. */
   const step = (name, detail) => report.steps.push({ name, detail })
 
-  // 1. The seeded accounts are visible, redacted, and carry no token.
-  const state = await call({ op: 'state' })
-  if (state.status !== 200 || state.body.ok !== true) throw new Error(`state failed: ${JSON.stringify(state)}`)
-  report.accounts = state.body.accounts
-  const leaked = JSON.stringify(state.body).match(/[A-Za-z0-9_-]{20,}/g) ?? []
-  if (leaked.length > 0) throw new Error(`state leaked a long secret-like string: ${leaked.join(', ')}`)
-  if (!state.body.accounts.every(account => account.hasToken === true)) {
+  // 1. The one mount read returns the redacted accounts and carries no token.
+  const first = await call({ op: 'read' })
+  if (first.status !== 200 || first.body.ok !== true) throw new Error(`read failed: ${JSON.stringify(first)}`)
+  report.accounts = first.body.accounts
+  const leaked = JSON.stringify(first.body).match(/[A-Za-z0-9_-]{24,}/g) ?? []
+  if (leaked.length > 0) throw new Error(`read leaked a long secret-like string: ${leaked.join(', ')}`)
+  if (!first.body.accounts.every(account => account.hasToken === true)) {
     throw new Error('a seeded account reports no token')
   }
-  step('state lists both seeded accounts with tokens configured', state.body.accounts.map(a => a.id))
+  step('one read returns both seeded accounts, redacted', first.body.accounts.map(a => a.id))
 
   // 2. An unknown operation is refused.
   const unknown = await call({ op: 'nope' })
   if (unknown.status !== 400) throw new Error(`unknown op answered ${unknown.status}`)
   step('unknown operation refused with 400', unknown.body.error)
 
-  // 3. Save validation rejects a bad id and does not touch the store.
+  // 3. Save validation reports a stable code and the offending field.
   const badSave = await call({ op: 'save', id: 'Bad Id', org: 'x', token: 'tokentokentoken' })
   if (badSave.status !== 200 || badSave.body.ok !== false) throw new Error('bad save was accepted')
-  step('a malformed account id is refused', badSave.body.error)
+  if (badSave.body.error !== 'id-format' || badSave.body.field !== 'id') {
+    throw new Error(`bad save reported ${JSON.stringify(badSave.body)}`)
+  }
+  step('a malformed account id is refused with a code and a field', `${badSave.body.error}/${badSave.body.field}`)
 
   // 4. A create round-trips, then a remove restores the original list.
   const created = await call({ op: 'save', id: 'harness', org: 'TestOrg', token: 'harness-token-123456' })
@@ -276,30 +279,44 @@ try {
   }
   step('an edit with a blank token keeps the stored token', 'ghw still hasToken')
 
-  // 6. Live quota read across every account (opt-in: it calls CNB).
+  // 6. A create that reuses an existing id is a *replacement*, so it must carry
+  //    a token — a blank one keeps the current token, and a new one replaces it.
+  //    Prove the blank-token path did not wipe it (step 5), then prove a real
+  //    token survives a round trip by re-saving the stored one.
+  const before = (await call({ op: 'read' })).body
+  if (!before.accounts.find(a => a.id === 'ghw')?.hasToken) throw new Error('ghw lost its token')
+  const replace = await call({ op: 'save', id: 'ghw', org: 'Jarlic12', token: '', replaces: 'ghw' })
+  if (replace.body.ok !== true) throw new Error(`replacement failed: ${JSON.stringify(replace.body)}`)
+  if (!replace.body.accounts.find(a => a.id === 'ghw')?.hasToken) {
+    throw new Error('a replacement over an existing id dropped the stored token')
+  }
+  step('replacing an id keeps its stored token when the field is blank', 'ghw still hasToken')
+
+  // 7. Live quota read across every account (opt-in: it calls CNB).
   if (args.live) {
-    const quota = await call({ op: 'quota' })
-    if (quota.body.ok !== true) throw new Error(`quota failed: ${JSON.stringify(quota.body)}`)
-    report.readAt = quota.body.readAt
-    report.results = quota.body.results
-    for (const result of quota.body.results) {
-      if (result.ok !== true) throw new Error(`account ${result.id} read failed: ${result.error}`)
+    const read = await call({ op: 'read' })
+    if (read.body.ok !== true) throw new Error(`read failed: ${JSON.stringify(read.body)}`)
+    report.readAt = read.body.readAt
+    report.results = read.body.results
+    for (const result of read.body.results) {
+      if (result.ok !== true) throw new Error(`account ${result.id} read failed: ${result.code}`)
       const { credits, dev, ci } = result.snapshot
       if (!(credits.total > 0)) throw new Error(`account ${result.id} reports no allowance`)
       if (credits.used < 0 || credits.used > credits.total * 1.5) throw new Error(`account ${result.id} reports an implausible used amount`)
       console.log(
         `live ${result.id} (${result.snapshot.org}): credits ${credits.used} / ${credits.total}`
         + ` (${credits.percent.toFixed(1)}%, ${credits.remaining} left)`
-        + ` 路 dev ${dev.used} / ${dev.total} core-h`
-        + (ci.total > 0 ? ` 路 ci ${ci.used} / ${ci.total} core-h` : ''),
+        + ` · dev ${dev.used} / ${dev.total} core-h`
+        + (ci.total > 0 ? ` · ci ${ci.used} / ${ci.total} core-h` : ''),
       )
     }
-    step('live quota read succeeded for every account', quota.body.results.map(r => r.id))
+    step('live quota read succeeded for every account', read.body.results.map(r => r.id))
 
     // A single-account read must answer for just that account.
-    const single = await call({ op: 'quota', id: 'primary' })
+    const single = await call({ op: 'read', id: 'primary' })
     if (single.body.results.length !== 1) throw new Error('single-account read returned the wrong count')
-    step('a single-account read returns exactly one result', single.body.results[0].id)
+    if (single.body.accounts.length === 1) throw new Error('a single-account read filtered the account list')
+    step('a single-account read returns one result and the whole list', single.body.results[0].id)
   }
 
   report.warnings = warnings

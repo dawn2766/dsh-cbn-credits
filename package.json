@@ -1,8 +1,8 @@
 {
   "name": "dsh-cbn-credits",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "在设置页的账号与余额旁显示多个 CBN 账号的 AI 积分额度（已用与总量），支持添加新账号。",
+  "description": "在 DeepSeek Harness 设置页的账号与余额旁显示多个 CBN 账号的 AI 积分额度（已用与总量），支持添加账号。",
   "license": "MIT",
   "type": "module",
   "main": "index.js",
@@ -28,15 +28,14 @@
   ],
   "scripts": {
     "test": "node --test test/logic.test.mjs",
-    "test:host": "node test/host-integration.mjs --credentials \"$HOME/.dsh/.credentials.yaml\"",
-    "test:live": "node test/host-integration.mjs --credentials \"$HOME/.dsh/.credentials.yaml\" --live"
+    "test:host": "node test/host-integration.mjs --credentials .credentials.local.yaml",
+    "test:live": "node test/host-integration.mjs --credentials .credentials.local.yaml --live"
   },
   "keywords": [
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
     "cbn",
-    "cnb",
     "credits",
     "quota",
     "额度",

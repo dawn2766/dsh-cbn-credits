@@ -6,9 +6,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { normalize, fetchQuota, QuotaError, CNB_API_BASE } from '../src/quota.mjs'
+import { normalize, fetchQuota, discoverOrgs, QuotaError, CNB_API_BASE, QUOTA_ERRORS } from '../src/quota.mjs'
 import {
-  AccountError, publicAccount, readAccountList, sortAccounts, validateAccount, ACCOUNT_ID_MAX,
+  ACCOUNT_ERRORS, ACCOUNT_ID_MAX, AccountError, deriveId, publicAccount, readAccountList, sortAccounts,
+  validateAccount,
 } from '../src/accounts.mjs'
 import { readDocument } from '../src/store.mjs'
 
@@ -109,33 +110,43 @@ test('fetchQuota reads both endpoints concurrently and normalizes', async () => 
   assert.ok(stub.calls[0].startsWith(`${CNB_API_BASE}/dawn2766/-/charge/`))
 })
 
-test('fetchQuota refuses an empty org or token before any request', async () => {
+test('fetchQuota reports an empty org or token as its own code', async () => {
   const stub = stubFetch({ quota: QUOTA, volume: VOLUME })
-  await assert.rejects(fetchQuota({ org: '', token: 'tok', fetchImpl: stub }), QuotaError)
-  await assert.rejects(fetchQuota({ org: 'x', token: '', fetchImpl: stub }), QuotaError)
+  await assert.rejects(
+    fetchQuota({ org: '', token: 'tok', fetchImpl: stub }),
+    error => error instanceof QuotaError && error.code === QUOTA_ERRORS.ORG_MISSING,
+  )
+  await assert.rejects(
+    fetchQuota({ org: 'x', token: '', fetchImpl: stub }),
+    error => error instanceof QuotaError && error.code === QUOTA_ERRORS.TOKEN_MISSING,
+  )
   assert.equal(stub.calls.length, 0)
 })
 
-test('fetchQuota turns an HTTP failure into a readable message', async () => {
+test('fetchQuota reports an authorization failure as a stable code', async () => {
   const stub = stubFetch({ quota: QUOTA, volume: VOLUME }, { status: 403 })
   await assert.rejects(
     fetchQuota({ org: 'x', token: 'tok', fetchImpl: stub }),
-    error => error instanceof QuotaError && error.status === 403
-      && /令牌无效|无权/.test(error.message),
+    error => error instanceof QuotaError
+      && error.code === QUOTA_ERRORS.FORBIDDEN && error.status === 403,
   )
 })
 
-test('fetchQuota reports a transport failure without a stack in the message', async () => {
+test('fetchQuota reports a transport failure with a bounded detail tag', async () => {
   const failing = async () => { throw Object.assign(new Error('boom'), { cause: { code: 'ECONNREFUSED' } }) }
   await assert.rejects(
     fetchQuota({ org: 'x', token: 'tok', fetchImpl: failing }),
-    error => error instanceof QuotaError && error.message.includes('ECONNREFUSED'),
+    error => error instanceof QuotaError
+      && error.code === QUOTA_ERRORS.NETWORK && error.detail === 'ECONNREFUSED',
   )
 })
 
-test('fetchQuota rejects a non-object payload', async () => {
-  const stub = async url => new Response(JSON.stringify([1, 2]), { status: 200 })
-  await assert.rejects(fetchQuota({ org: 'x', token: 'tok', fetchImpl: stub }), QuotaError)
+test('fetchQuota rejects a non-object payload as a bad body', async () => {
+  const stub = async () => new Response(JSON.stringify([1, 2]), { status: 200 })
+  await assert.rejects(
+    fetchQuota({ org: 'x', token: 'tok', fetchImpl: stub }),
+    error => error instanceof QuotaError && error.code === QUOTA_ERRORS.BAD_BODY,
+  )
 })
 
 test('validateAccount accepts a well-formed create', () => {
@@ -148,23 +159,82 @@ test('validateAccount accepts a well-formed create', () => {
   })
 })
 
-test('validateAccount refuses a bad id, org, token and repo', () => {
+test('validateAccount names the field and code it refused', () => {
   const base = { id: 'primary', org: 'dawn2766', token: 'tokentokentoken' }
-  assert.throws(() => validateAccount({ ...base, id: 'Primary' }, { requireToken: true }), AccountError)
-  assert.throws(() => validateAccount({ ...base, id: '1abc' }, { requireToken: true }), AccountError)
-  assert.throws(() => validateAccount({ ...base, id: 'a'.repeat(ACCOUNT_ID_MAX + 1) }, { requireToken: true }), AccountError)
-  assert.throws(() => validateAccount({ ...base, id: 'a_b' }, { requireToken: true }), AccountError)
-  assert.throws(() => validateAccount({ ...base, org: '' }, { requireToken: true }), AccountError)
-  assert.throws(() => validateAccount({ ...base, org: 'has space' }, { requireToken: true }), AccountError)
-  assert.throws(() => validateAccount({ ...base, token: '' }, { requireToken: true }), AccountError)
-  assert.throws(() => validateAccount({ ...base, token: 'short' }, { requireToken: true }), AccountError)
-  assert.throws(() => validateAccount({ ...base, repo: 'no-slash' }, { requireToken: true }), AccountError)
+  /** @param {Record<string, unknown>} input - override. */
+  const check = (input, code, field) => assert.throws(
+    () => validateAccount({ ...base, ...input }, { requireToken: true }),
+    error => error instanceof AccountError && error.code === code && error.field === field,
+  )
+  check({ id: 'Primary' }, ACCOUNT_ERRORS.ID_FORMAT, 'id')
+  check({ id: '1abc' }, ACCOUNT_ERRORS.ID_FORMAT, 'id')
+  check({ id: 'a_b' }, ACCOUNT_ERRORS.ID_FORMAT, 'id')
+  check({ id: 'a'.repeat(ACCOUNT_ID_MAX + 1) }, ACCOUNT_ERRORS.ID_TOO_LONG, 'id')
+  check({ org: 'has space' }, ACCOUNT_ERRORS.ORG_INVALID, 'org')
+  check({ token: '' }, ACCOUNT_ERRORS.TOKEN_REQUIRED, 'token')
+  check({ token: 'short' }, ACCOUNT_ERRORS.TOKEN_INVALID, 'token')
+  check({ repo: 'no-slash' }, ACCOUNT_ERRORS.REPO_INVALID, 'repo')
   assert.throws(() => validateAccount(undefined, { requireToken: true }), AccountError)
+})
+
+test('a token alone is enough to create an account', () => {
+  // Only the token: org and id are discovered/derived by the Host.
+  const account = validateAccount({ token: 'tokentokentoken' }, { requireToken: true })
+  assert.deepEqual(account, { id: '', org: '', token: 'tokentokentoken', repo: '' })
 })
 
 test('validateAccount lets an edit keep the stored token', () => {
   const account = validateAccount({ id: 'primary', org: 'dawn2766', token: '' }, { requireToken: false })
   assert.equal(account.token, '')
+})
+
+test('deriveId turns an org slug into an accepted account id', () => {
+  assert.equal(deriveId('Dawn2766'), 'dawn2766')
+  assert.equal(deriveId('Jarlic12'), 'jarlic12')
+  assert.equal(deriveId('my_org.name'), 'my-org-name')
+  assert.equal(deriveId('  Spaced  '), 'spaced')
+  // A leading digit is prefixed so the grammar's first-character rule holds.
+  assert.equal(deriveId('12abc'), 'a-12abc')
+  assert.equal(deriveId(''), '')
+  assert.equal(deriveId('!!!'), '')
+  assert.ok(deriveId('a'.repeat(80)).length <= ACCOUNT_ID_MAX)
+  // Whatever it returns for a real slug must satisfy the validator.
+  for (const org of ['Dawn2766', 'Jarlic12', 'my_org', '12abc', 'a.b-c']) {
+    const derived = deriveId(org)
+    if (derived.length > 0) {
+      assert.doesNotThrow(() => validateAccount({ id: derived, org, token: 'tokentokentoken' }, { requireToken: true }))
+    }
+  }
+})
+
+test('discoverOrgs reads the orgs a token can see', async () => {
+  const stub = async url => {
+    assert.ok(String(url).endsWith('/user/groups'))
+    return new Response(JSON.stringify([
+      { name: 'Zeta', path: 'Zeta' },
+      { name: 'Dawn2766', path: 'Dawn2766' },
+      { name: 'Dawn2766', path: 'Dawn2766' },
+      null,
+    ]), { status: 200 })
+  }
+  const groups = await discoverOrgs({ token: 'tok', fetchImpl: stub })
+  assert.deepEqual(groups.map(g => g.path), ['Dawn2766', 'Zeta'])
+})
+
+test('discoverOrgs reports a rejected token as forbidden', async () => {
+  const stub = async () => new Response('nope', { status: 401 })
+  await assert.rejects(
+    discoverOrgs({ token: 'tok', fetchImpl: stub }),
+    error => error instanceof QuotaError && error.code === QUOTA_ERRORS.FORBIDDEN,
+  )
+})
+
+test('discoverOrgs reports a non-list payload as a bad body', async () => {
+  const stub = async () => new Response(JSON.stringify({ groups: [] }), { status: 200 })
+  await assert.rejects(
+    discoverOrgs({ token: 'tok', fetchImpl: stub }),
+    error => error instanceof QuotaError && error.code === QUOTA_ERRORS.BAD_BODY,
+  )
 })
 
 test('publicAccount never carries the token', () => {
