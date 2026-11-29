@@ -1,11 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="CBN credits">
-  <g fill="none" stroke="#2f7d5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-    <ellipse cx="15" cy="11" rx="8.5" ry="3.2"/>
-    <path d="M6.5 11v5.6a8.5 3.2 0 0 0 17 0V11"/>
-    <path d="M6.5 16.6v5.6a8.5 3.2 0 0 0 17 0v-5.6"/>
-  </g>
-  <g fill="none" stroke="#c9a227" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-    <ellipse cx="26.2" cy="8.6" rx="4.6" ry="1.8"/>
-    <path d="M21.6 8.6v3.2a4.6 1.8 0 0 0 9.2 0V8.6"/>
+  <g fill="none" stroke="#2f7d5d" stroke-width="2.7" stroke-linejoin="round">
+    <rect x="3.5" y="8" width="29" height="20.5" rx="4"/>
+    <path d="M3.5 15h29"/>
+    <rect x="8.8" y="19" width="7.2" height="4.7" rx="1.4" stroke-width="2.3"/>
   </g>
 </svg>

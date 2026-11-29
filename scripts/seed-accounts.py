@@ -45,7 +45,7 @@ def main(argv):
     accounts = sorted(
         ({'id': item['id'], 'org': item['org'], 'repo': item.get('repo', ''),
           'token': item['token']} for item in raw),
-        key=lambda item: item['id'],
+        key=lambda item: (item['org'].lower(), item['id']),
     )
     for account in accounts:
         if not account['token']:

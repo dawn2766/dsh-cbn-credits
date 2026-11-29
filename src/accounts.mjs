@@ -140,12 +140,23 @@ export function publicAccount(account, state) {
 }
 
 /**
- * Order accounts by a stable, human-predictable key: the id.
- * @param {Array<{ id: string }>} accounts - stored accounts.
- * @returns {Array<{ id: string }>} a new, sorted array.
+ * Order accounts by organization, then id.
+ *
+ * The organization is the account's real identity — the id is only a local
+ * label — so sorting by it keeps the list stable and meaningful even when a
+ * label says nothing about which CBN account it points at. Comparison is
+ * case-insensitive so `Dawn2766` and `dawn2766` do not sort apart, with the id
+ * breaking ties.
+ * @param {Array<{ id: string, org?: string }>} accounts - stored accounts.
+ * @returns {Array<{ id: string, org?: string }>} a new, sorted array.
  */
 export function sortAccounts(accounts) {
-  return [...accounts].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const key = value => (typeof value === 'string' ? value.toLowerCase() : '')
+  return [...accounts].sort((a, b) => {
+    const byOrg = key(a.org) < key(b.org) ? -1 : key(a.org) > key(b.org) ? 1 : 0
+    if (byOrg !== 0) return byOrg
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  })
 }
 
 /**

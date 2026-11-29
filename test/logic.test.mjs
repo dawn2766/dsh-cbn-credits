@@ -262,10 +262,25 @@ test('readAccountList drops malformed and duplicate entries', () => {
   assert.equal(accounts[2].repo, 'o/r')
 })
 
-test('sortAccounts is stable and non-mutating', () => {
-  const input = [{ id: 'z' }, { id: 'a' }]
-  assert.deepEqual(sortAccounts(input).map(a => a.id), ['a', 'z'])
-  assert.deepEqual(input.map(a => a.id), ['z', 'a'])
+test('sortAccounts orders by organization, then label', () => {
+  const input = [
+    { id: 'ghw', org: 'Jarlic12' },
+    { id: 'dawn2766', org: 'Dawn2766' },
+  ]
+  // Dawn2766 precedes Jarlic12: the organization is the account's identity.
+  assert.deepEqual(sortAccounts(input).map(a => a.org), ['Dawn2766', 'Jarlic12'])
+  // Non-mutating.
+  assert.deepEqual(input.map(a => a.org), ['Jarlic12', 'Dawn2766'])
+})
+
+test('sortAccounts compares organizations case-insensitively and breaks ties by label', () => {
+  const input = [
+    { id: 'b', org: 'zeta' },
+    { id: 'y', org: 'Dawn2766' },
+    { id: 'a', org: 'Zeta' },
+    { id: 'x', org: 'dawn2766' },
+  ]
+  assert.deepEqual(sortAccounts(input).map(a => a.id), ['x', 'y', 'a', 'b'])
 })
 
 test('readDocument tolerates a missing, malformed, or api-key record', () => {
@@ -282,12 +297,13 @@ test('readDocument keeps tokens attached to their own account', () => {
       version: 1,
       base: 'https://api.cnb.cool',
       accounts: [
-        { id: 'primary', org: 'dawn2766', repo: '', token: 'aaa' },
         { id: 'ghw', org: 'Jarlic12', repo: 'Jarlic12/cnb2dsh', token: 'bbb' },
+        { id: 'dawn2766', org: 'Dawn2766', repo: '', token: 'aaa' },
         { id: 'bad id', org: 'x', token: 'ccc' },
       ],
     },
   })
   assert.equal(document.base, 'https://api.cnb.cool')
-  assert.deepEqual(document.accounts.map(a => [a.id, a.token]), [['ghw', 'bbb'], ['primary', 'aaa']])
+  // Ordered by organization: Dawn2766 precedes Jarlic12, and each keeps its own token.
+  assert.deepEqual(document.accounts.map(a => [a.org, a.token]), [['Dawn2766', 'aaa'], ['Jarlic12', 'bbb']])
 })

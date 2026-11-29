@@ -69,6 +69,9 @@ window.__ModuleLoader__.load({
       failed: '读取失败',
       retry: '重试',
       frozen: '结算中',
+      frozenLabel: '在途',
+      frozenHint: '尚未结算的积分：请求已发生但还没有计入「已用」，结算后会并入已用量。',
+      accountLabel: '本机标签',
       asOf: '更新于',
       statusOk: '正常',
       statusWarn: '偏高',
@@ -144,6 +147,9 @@ window.__ModuleLoader__.load({
       failed: 'Could not read',
       retry: 'Retry',
       frozen: 'settling',
+      frozenLabel: 'in flight',
+      frozenHint: 'Credits not yet settled: the requests happened but are not counted in Used yet. They join it once settled.',
+      accountLabel: 'local label',
       asOf: 'Updated',
       statusOk: 'healthy',
       statusWarn: 'high',
@@ -428,8 +434,11 @@ window.__ModuleLoader__.load({
         div('cbcr-cardHead', null,
           div('cbcr-id', null,
             h('span', { className: 'cbcr-dot', 'data-tone': tone_ ?? 'idle', role: 'img', 'aria-label': statusText }),
-            h('span', { title: account.id }, account.id),
-            account.org ? h('span', { className: 'cbcr-org', title: account.org }, account.org) : null,
+            // The organization is the account's real identity; the local id is
+            // only a label this plugin needs for its own record key, so it stays
+            // secondary instead of becoming the card's title.
+            h('span', { title: account.org }, account.org || account.id),
+            account.id ? h('span', { className: 'cbcr-org', title: t('accountLabel') }, account.id) : null,
           ),
           div('cbcr-actions', null,
             h('button', {
@@ -488,8 +497,16 @@ window.__ModuleLoader__.load({
             snapshot !== undefined && snapshot.ci.total > 0
               ? h('span', null, `${t('ci')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.ci.used)} / ${amount(snapshot.ci.total)}`))
               : null,
+            // CNB reports unsettled, in-flight charges separately from the
+            // settled total. Spelling that out prevents the raw "201.2 结算中"
+            // from reading like a second allowance or a second used amount.
             snapshot !== undefined && credits.freeze > 0
-              ? h('span', null, `${fmt(credits.freeze)} ${t('frozen')}`)
+              ? h('span', { title: t('frozenHint') },
+                  t('frozenLabel'),
+                  ' ',
+                  h('span', { className: 'cbcr-metaVal' }, fmt(credits.freeze)),
+                  ` ${t('frozen')}`,
+                )
               : null,
           ),
           // `result.readAt` is written once per read, so this label changes only
@@ -852,34 +869,40 @@ window.__ModuleLoader__.load({
      * The settings-nav glyph.
      *
      * The shell draws a default gear for any section id it does not recognize,
-     * so without this every third-party page shares one icon. The shipped set
-     * already contains a gauge, a database, layered sheets and a data chart, so
-     * this is a stack of coins instead: the one subject the shipped set does not
-     * use, and what a credit allowance actually is.
+     * so without this every third-party page shares one icon.
      *
-     * Drawn in `currentColor` at the size the nav passes, so it inherits the nav
-     * row's colour in both themes and needs no light/dark variant.
+     * Subject: a payment card — what a credit allowance is. Checked against all
+     * 100 shipped glyphs by name and by geometry: there is no card, wallet,
+     * credit or coin among them, and the nearest shapes are told apart by
+     * silhouette (the shipped `database` is a cylinder, `archive` a box under a
+     * lid, `compare-split` two tall panels; this is one wide rounded card cut by
+     * a single band and carrying a chip).
+     *
+     * Geometry follows the shipped convention exactly — a 16-unit box at the
+     * size the nav passes, `stroke-width` 1.3 (the shipped "medium" weight),
+     * round joins, `currentColor` — and the card spans ~80% of the width and
+     * ~58% of the height, so it sits at the same optical weight as its
+     * neighbours instead of reading small beside them.
      */
     function NavIcon({ size = 16 }) {
       return h('svg', {
-        viewBox: '0 0 24 24',
+        viewBox: '0 0 16 16',
         width: size,
         height: size,
         fill: 'none',
         stroke: 'currentColor',
-        strokeWidth: 1.8,
-        strokeLinecap: 'round',
+        strokeWidth: 1.3,
         strokeLinejoin: 'round',
         'aria-hidden': true,
         focusable: false,
         style: { display: 'block' },
       },
-        // The top face of the stack.
-        h('ellipse', { cx: 12, cy: 7.6, rx: 6.6, ry: 2.5 }),
-        // The band below it: left edge, bottom curve, right edge.
-        h('path', { d: 'M5.4 7.6v4.4a6.6 2.5 0 0 0 13.2 0V7.6' }),
-        // The last band, left open at the top so the stack reads as depth.
-        h('path', { d: 'M5.4 12v4.4a6.6 2.5 0 0 0 13.2 0V12' }),
+        // The card.
+        h('rect', { x: 1.5, y: 3.4, width: 13, height: 9.2, rx: 1.8 }),
+        // The band across it: what makes the shape read as a card and not a box.
+        h('path', { d: 'M1.5 6.6h13' }),
+        // The chip.
+        h('rect', { x: 3.9, y: 8.5, width: 3.2, height: 2.1, rx: 0.6, strokeWidth: 1.1 }),
       )
     }
 

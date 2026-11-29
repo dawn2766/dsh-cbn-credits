@@ -312,10 +312,18 @@ try {
     }
     step('live quota read succeeded for every account', read.body.results.map(r => r.id))
 
-    // A single-account read must answer for just that account.
-    const single = await call({ op: 'read', id: 'primary' })
-    if (single.body.results.length !== 1) throw new Error('single-account read returned the wrong count')
-    if (single.body.accounts.length === 1) throw new Error('a single-account read filtered the account list')
+    // A single-account read must answer for just that account, while still
+    // returning the whole list. The id is taken from the read, not hard-coded,
+    // so renaming a local label does not break the harness.
+    const first = read.body.results[0]?.id
+    if (first === undefined) throw new Error('no account to read')
+    const single = await call({ op: 'read', id: first })
+    if (single.body.results === undefined || single.body.results.length !== 1) {
+      throw new Error('single-account read returned the wrong count')
+    }
+    if (single.body.accounts.length !== read.body.accounts.length) {
+      throw new Error('a single-account read filtered the account list')
+    }
     step('a single-account read returns one result and the whole list', single.body.results[0].id)
   }
 
