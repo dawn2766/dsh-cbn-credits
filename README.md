@@ -101,17 +101,6 @@ records:
 
 **令牌是明文存在本机文件里的**：文件权限限到本机用户，但同用户进程（包括 agent 的 shell）读得到——这一点和 DSH 里其他凭据一致。
 
-### 从 1.x 升级
-
-1.x 的记录里每个账号还带一个本机的 `id` 标签和一个 `repo` 备注。两者都已从数据模型里删掉：插件读旧记录时直接忽略它们，下次在页面里改动任意账号即按新格式重写。
-
-想让文件立刻干净，可以跑一次迁移（只重写这一条记录，其他行不动，并留一份 `.migrate-backup`）：
-
-```bash
-python scripts/migrate-accounts.py ~/.dsh/.credentials.yaml --dry-run   # 先看
-python scripts/migrate-accounts.py ~/.dsh/.credentials.yaml
-```
-
 ## 开发
 
 ```bash
