@@ -21,9 +21,6 @@ const SCOPE = 'dsh-cbn-credits'
 /** Record id holding the account document. */
 const RECORD_ID = 'accounts'
 
-/** Document version written by this build. */
-const VERSION = 2
-
 /**
  * Build the credential key for the document.
  * @param {(scope: string, id: string) => unknown} credentialKey - the seam's key brand.
@@ -34,38 +31,22 @@ const recordKey = credentialKey => credentialKey(SCOPE, RECORD_ID)
 /**
  * Read the document out of a stored record, tolerating anything malformed.
  *
- * A version-1 document also carried a local `id` and a free-form `repo` note per
- * account. Both are gone: the organization is the identity, and neither field
- * ever reached the quota read. They are simply ignored here, so an existing
- * document still loads and loses them on its next write.
+ * Only the fields this build models survive: an account is its organization and
+ * its token, so anything else a record happens to hold is dropped here rather
+ * than carried into the page or written back.
  *
  * @param {unknown} record - the record as stored, or undefined.
- * @returns {{ version: number, base: string, accounts: Array<{ org: string, token: string }> }} the document.
+ * @returns {{ base: string, accounts: Array<{ org: string, token: string }> }} the document.
  */
 export function readDocument(record) {
-  const empty = { version: VERSION, base: '', accounts: [] }
+  const empty = { base: '', accounts: [] }
   if (record === null || typeof record !== 'object' || record.kind !== 'grant') return empty
   const payload = record.payload
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return empty
-  // Only the record's own version is understood. A newer build's record is not
-  // read as if it were this one, and is never rewritten with fields dropped.
-  if (typeof payload.version === 'number' && payload.version > VERSION) {
-    return { ...empty, unsupportedVersion: payload.version }
+  return {
+    base: typeof payload.base === 'string' ? payload.base : '',
+    accounts: readAccountList(payload.accounts),
   }
-  const base = typeof payload.base === 'string' ? payload.base : ''
-  const rawAccounts = Array.isArray(payload.accounts) ? payload.accounts : []
-  const tokens = new Map()
-  for (const entry of rawAccounts) {
-    if (entry === null || typeof entry !== 'object') continue
-    const org = typeof entry.org === 'string' ? entry.org.trim().toLowerCase() : ''
-    if (org.length === 0) continue
-    tokens.set(org, typeof entry.token === 'string' ? entry.token : '')
-  }
-  const accounts = readAccountList(rawAccounts).map(account => ({
-    ...account,
-    token: tokens.get(account.org.toLowerCase()) ?? '',
-  }))
-  return { version: VERSION, base, accounts }
 }
 
 /**
@@ -94,7 +75,7 @@ export class AccountStore {
   }
 
   /**
-   * @returns {Promise<{ version: number, base: string, accounts: Array<{ org: string, token: string }> }>} the current document.
+   * @returns {Promise<{ base: string, accounts: Array<{ org: string, token: string }> }>} the current document.
    */
   async read() {
     const record = await this.ctx.credentials.readRecord(this.keyFor())
@@ -107,18 +88,8 @@ export class AccountStore {
    * @returns {Promise<ReturnType<typeof readDocument>>} the document after the write.
    */
   async update(mutate) {
-    const next = await this.ctx.credentials.modifyRecord(this.keyFor(), async current => {
-      const document = readDocument(current)
-      // Rewriting a record this build does not understand would drop whatever
-      // the newer version stored. Refuse instead of silently downgrading it.
-      if (document.unsupportedVersion !== undefined) {
-        throw Object.assign(
-          new Error(`stored accounts record is version ${document.unsupportedVersion}; this build understands ${VERSION}`),
-          { code: 'unsupported-version' },
-        )
-      }
-      return { kind: 'grant', payload: mutate(document) }
-    })
+    const next = await this.ctx.credentials.modifyRecord(this.keyFor(), async current =>
+      ({ kind: 'grant', payload: mutate(readDocument(current)) }))
     return readDocument(next)
   }
 

@@ -345,12 +345,8 @@ test('the nav icon is a 16-unit card, matching the shipped glyph convention', as
   assert.equal(svg.props.stroke, 'currentColor')
 })
 
-test('the page never renders the fields and words this plugin removed', async () => {
+test('the page renders the wording the current model uses', async () => {
   const { tree } = await mountPage()
   const text = textOf(tree).join(' ')
   assert.doesNotMatch(text, /结算中/)
-  // The local label and the repository note are gone from the model, so no
-  // control and no heading may mention them again.
-  assert.doesNotMatch(text, /账号标签/)
-  assert.doesNotMatch(text, /仓库/)
 })

@@ -234,17 +234,24 @@ test('publicAccount carries only the organization and whether a token exists', (
 
 test('readAccountList drops malformed and duplicate organizations', () => {
   const accounts = readAccountList([
-    { org: 'Zeta' },
-    { org: 'Dawn2766' },
-    // The same account retyped in another case is still one account.
-    { org: 'dawn2766' },
-    { org: 'has space' },
-    { org: '' },
+    { org: 'Zeta', token: 'zeta-token' },
+    { org: 'Dawn2766', token: 'first' },
+    // The same account retyped in another case is still one account, and the
+    // first entry's token is the one that survives.
+    { org: 'dawn2766', token: 'second' },
+    { org: 'has space', token: 'x' },
+    { org: '', token: 'x' },
+    { org: 'BareOrg' },
     null,
     'nope',
-    { org: 'Jarlic12' },
+    { org: 'Jarlic12', token: 'jarlic-token' },
   ])
-  assert.deepEqual(accounts.map(a => a.org), ['Dawn2766', 'Jarlic12', 'Zeta'])
+  assert.deepEqual(accounts, [
+    { org: 'BareOrg', token: '' },
+    { org: 'Dawn2766', token: 'first' },
+    { org: 'Jarlic12', token: 'jarlic-token' },
+    { org: 'Zeta', token: 'zeta-token' },
+  ])
 })
 
 test('sortAccounts orders by organization, case-insensitively', () => {
@@ -260,17 +267,16 @@ test('sortAccounts orders by organization, case-insensitively', () => {
 })
 
 test('readDocument tolerates a missing, malformed, or api-key record', () => {
-  assert.deepEqual(readDocument(undefined), { version: 2, base: '', accounts: [] })
-  assert.deepEqual(readDocument({ kind: 'api-key', key: 'x' }), { version: 2, base: '', accounts: [] })
-  assert.deepEqual(readDocument({ kind: 'grant', payload: null }), { version: 2, base: '', accounts: [] })
-  assert.deepEqual(readDocument({ kind: 'grant', payload: { accounts: 'nope' } }), { version: 2, base: '', accounts: [] })
+  assert.deepEqual(readDocument(undefined), { base: '', accounts: [] })
+  assert.deepEqual(readDocument({ kind: 'api-key', key: 'x' }), { base: '', accounts: [] })
+  assert.deepEqual(readDocument({ kind: 'grant', payload: null }), { base: '', accounts: [] })
+  assert.deepEqual(readDocument({ kind: 'grant', payload: { accounts: 'nope' } }), { base: '', accounts: [] })
 })
 
 test('readDocument keeps tokens attached to their own account', () => {
   const document = readDocument({
     kind: 'grant',
     payload: {
-      version: 1,
       base: 'https://api.cnb.cool',
       accounts: [
         { org: 'Jarlic12', token: 'bbb' },
@@ -283,16 +289,13 @@ test('readDocument keeps tokens attached to their own account', () => {
   assert.deepEqual(document.accounts.map(a => [a.org, a.token]), [['Dawn2766', 'aaa'], ['Jarlic12', 'bbb']])
 })
 
-test('readDocument ignores the label and repository fields a version-1 document carried', () => {
-  // `id` and `repo` are gone from the model: an old document still loads, and
-  // neither field survives into the new one.
+test('readDocument keeps only the fields the model defines', () => {
   const document = readDocument({
     kind: 'grant',
     payload: {
-      version: 1,
       base: '',
       accounts: [
-        { id: 'primary', org: 'Dawn2766', repo: 'Dawn2766/cnb2dsh', token: 'aaa' },
+        { org: 'Dawn2766', token: 'aaa', label: 'primary', note: 'Dawn2766/cnb2dsh' },
       ],
     },
   })

@@ -394,10 +394,6 @@ export function apply(ctx, config) {
     try {
       respond(response, 200, await run(input))
     } catch (error) {
-      if (error?.code === 'unsupported-version') {
-        respond(response, 409, { ok: false, error: 'unsupported-version' })
-        return
-      }
       ctx.logger?.warn?.(`[dsh-cbn-credits] ${operation} failed: ${error?.message ?? 'unknown error'}`)
       respond(response, 500, { ok: false, error: 'internal' })
     }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-cbn-credits",
-  "version": "2.0.2",
+  "version": "1.0.0",
   "private": true,
   "description": "在 DeepSeek Harness 的设置里提供「CBN 额度」页，列出多个 CBN 组织的 AI 积分、开发核时与 CI 核时（已用与总量），并可在页内添加、编辑、移除。",
   "license": "MIT",

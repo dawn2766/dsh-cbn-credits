@@ -86,7 +86,6 @@ records:
   dsh-cbn-credits/accounts:
     kind: grant
     payload:
-      version: 2
       base: ''
       accounts:
         - org: Dawn2766      # 组织：CNB 计量的单位，也就是这条记录的身份

@@ -298,16 +298,16 @@ try {
   if (removed.body.accounts.some(a => a.org === 'TestOrg')) throw new Error('remove did not persist')
   step('the new account is removed again', removed.body.accounts.map(a => a.org))
 
-  // 4b. A removal that names nothing is a stale page, not a success: the page
-  //     needs the failure to refresh instead of pretending the row is gone.
+  // 5. A removal that names nothing is a stale page, not a success: the page
+  //    needs the failure to refresh instead of pretending the row is gone.
   const staleRemove = await call({ op: 'remove', org: 'NeverExisted' })
   if (staleRemove.body.ok !== false || staleRemove.body.error !== 'account-not-found') {
     throw new Error(`a missing account removal reported ${JSON.stringify(staleRemove.body)}`)
   }
   step('removing an unknown account is refused', staleRemove.body.error)
 
-  // 4c. The same for an edit: a page acting on a list that moved on must learn
-  //     it, rather than having its `replaces` silently become a create.
+  // 6. The same for an edit: a page acting on a list that moved on must learn
+  //    it, rather than having its `replaces` silently become a create.
   const staleEdit = await call({
     op: 'save', org: 'NeverExisted', token: 'harness-token-123456', replaces: 'NeverExisted',
   })
@@ -316,7 +316,7 @@ try {
   }
   step('editing an unknown account is refused', staleEdit.body.error)
 
-  // 5. Security: the route must fail closed when the Host/Origin fence is absent,
+  // 7. Security: the route must fail closed when the Host/Origin fence is absent,
   //    must refuse a mutating GET, and must not let a request choose where a
   //    stored token is sent.
   {
@@ -360,33 +360,8 @@ try {
     step('a request cannot set the API base', String(state.body.base))
   }
 
-  // 6. A record written by a newer build is refused, not read as v2 and rewritten.
-  {
-    const before = readFileSync(sandbox, 'utf8')
-    const bumped = before.replace(/(dsh-cbn-credits\/accounts:[\s\S]*?version:\s*)2/, '$199')
-    if (bumped === before) throw new Error('could not locate the accounts record version to bump')
-    writeFileSync(sandbox, bumped, 'utf8')
-    const relisted = new FileCredentials(sandbox)
-    const { context: ctx2, services: services2 } = makeContext(relisted)
-    services2.webServer = makeWebServer()
-    services2.connection = services.connection
-    const { apply: apply2 } = await import('../index.js?unsupported-version=1')
-    apply2(ctx2, {})
-    const route2 = services2.webServer.routes.get('/__dsh-cbn-credits/api')
-    const exchange = makeExchange({ op: 'save', org: 'Newer', token: 'harness-token-123456' })
-    await route2.handler(exchange.request, exchange.response)
-    if (exchange.response.status !== 409) {
-      throw new Error(`an unsupported record version answered ${exchange.response.status}`)
-    }
-    if (readFileSync(sandbox, 'utf8') !== bumped) {
-      throw new Error('an unsupported record version was rewritten')
-    }
-    writeFileSync(sandbox, before, 'utf8')
-    step('a record from a newer build is refused and left untouched', exchange.response.status)
-  }
-
-  // 4d. One organization is one allowance, so it may appear once. A different
-  //     spelling of a listed organization is the same account, not a second one.
+  // 8. One organization is one allowance, so it may appear once. A different
+  //    spelling of a listed organization is the same account, not a second one.
   const seededOrg = first.body.accounts[0].org
   const clash = await call({ op: 'save', org: seededOrg.toLowerCase(), token: 'harness-token-123456' })
   if (clash.body.ok !== false || clash.body.error !== 'duplicate-org') {
@@ -394,7 +369,7 @@ try {
   }
   step('a second account for the same organization is refused', clash.body.error)
 
-  // 5. An edit that leaves the token blank keeps the stored one.
+  // 9. An edit that leaves the token blank keeps the stored one.
   const kept = await call({ op: 'save', org: seededOrg, token: '', replaces: seededOrg })
   if (kept.body.ok !== true) throw new Error(`token-preserving edit failed: ${JSON.stringify(kept.body)}`)
   if (!kept.body.accounts.find(a => a.org === seededOrg)?.hasToken) {
@@ -404,8 +379,8 @@ try {
   if (kept.body.org !== seededOrg) throw new Error(`a saved account answered org ${JSON.stringify(kept.body.org)}`)
   step('an edit with a blank token keeps the stored token', `${seededOrg} still hasToken`)
 
-  // 5b. A replacement over an existing organization keeps its token when the
-  //     field is blank — proved by re-saving what step 5 left in place.
+  // 10. A replacement over an existing organization keeps its token when the
+  //     field is blank — proved by re-saving what step 9 left in place.
   const before = (await call({ op: 'read' })).body
   if (!before.accounts.find(a => a.org === seededOrg)?.hasToken) throw new Error(`${seededOrg} lost its token`)
   const replace = await call({ op: 'save', org: seededOrg, token: '', replaces: seededOrg })
@@ -415,7 +390,7 @@ try {
   }
   step('replacing an account keeps its stored token when the field is blank', `${seededOrg} still hasToken`)
 
-  // 5c. A token-only create discovers its organization. The seeded account is
+  // 11. A token-only create discovers its organization. The seeded account is
   //     removed first so the discovered organization has somewhere to land;
   //     the sandbox copy is discarded afterwards either way.
   if (args.live) {
@@ -440,7 +415,7 @@ try {
     }
     step('a second token-only create for the same organization is refused', again.body.error)
 
-    // 7. Live quota read across every account (opt-in: it calls CNB).
+    // 12. Live quota read across every account (opt-in: it calls CNB).
     const read = await call({ op: 'read' })
     if (read.body.ok !== true) throw new Error(`read failed: ${JSON.stringify(read.body)}`)
     report.readAt = read.body.readAt

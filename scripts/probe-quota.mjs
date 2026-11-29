@@ -33,13 +33,13 @@ const credentialsPath = arg('--credentials', join(process.env.DSH_HOME ?? join(h
 const onlyOrg = arg('--org', '')
 const base = arg('--base', 'https://api.cnb.cool')
 
-/** @returns {Array<{ id: string, org: string, token: string }>} the stored accounts. */
+/** @returns {Array<{ org: string, token: string }>} the stored accounts. */
 function loadAccounts() {
   const document = parse(readFileSync(credentialsPath, 'utf8'))
   const record = document?.records?.['dsh-cbn-credits/accounts']
   const list = record?.payload?.accounts
   if (!Array.isArray(list)) return []
-  return list.map(entry => ({ id: String(entry.id), org: String(entry.org), token: String(entry.token) }))
+  return list.map(entry => ({ org: String(entry.org), token: String(entry.token) }))
 }
 
 /**
@@ -69,7 +69,7 @@ if (accounts.length === 0) {
 }
 
 for (const account of accounts) {
-  console.log(`\n=== ${account.org} (label ${account.id}, token ${account.token.length} chars) ===`)
+  console.log(`\n=== ${account.org} (token ${account.token.length} chars) ===`)
   const quota = await get(`/${encodeURIComponent(account.org)}/-/charge/quota`, account.token)
   console.log(`GET /${account.org}/-/charge/quota -> ${quota.status}`)
   console.log(`  ${JSON.stringify(quota.body)}`)

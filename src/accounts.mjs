@@ -5,8 +5,7 @@
  *
  * An account *is* a CNB organization: the allowance is metered per organization,
  * so the slug is the identity and the only thing that can tell two accounts
- * apart. There is deliberately no local label and no repository note — both
- * would be extra fields the quota read never uses.
+ * apart.
  *
  * Failures carry a stable `code`; the page owns the wording, so one Host can
  * serve every locale without hard-coding a sentence.
@@ -127,8 +126,14 @@ export function sortAccounts(accounts) {
 /**
  * Normalize a stored account list, dropping anything unreadable and any
  * organization that appears twice.
+ *
+ * The first entry for an organization wins, token included: the list is one
+ * account per organization, so a repeat is a corrupt file rather than a later
+ * revision, and keeping the reading the earlier entry names keeps this in step
+ * with the order the page shows.
+ *
  * @param {unknown} raw - whatever the record held.
- * @returns {Array<{ org: string }>} valid entries only.
+ * @returns {Array<{ org: string, token: string }>} valid entries only.
  */
 export function readAccountList(raw) {
   if (!Array.isArray(raw)) return []
@@ -141,7 +146,7 @@ export function readAccountList(raw) {
     const key = org.toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
-    accounts.push({ org })
+    accounts.push({ org, token: typeof entry.token === 'string' ? entry.token : '' })
   }
   return sortAccounts(accounts)
 }
