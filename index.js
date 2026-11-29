@@ -41,14 +41,22 @@ const MAX_ACCOUNTS = 24
 
 /**
  * The accepted document-level API origins.
+ *
+ * Only `https:` is accepted, unless the origin is loopback (a local test CNB
+ * instance). Every stored CNB token is sent to this origin as a `Bearer`
+ * credential, so a plaintext origin would put the token on the wire, and a
+ * request-chosen origin would let a caller redirect the token anywhere.
  * @param {unknown} value - candidate origin.
- * @returns {boolean} whether the value is an http(s) origin.
+ * @returns {boolean} whether the value is an acceptable origin.
  */
 function isOrigin(value) {
   if (typeof value !== 'string' || value.length === 0 || value.length > 200) return false
   try {
     const url = new URL(value)
-    return url.protocol === 'https:' || url.protocol === 'http:'
+    if (url.protocol === 'https:') return true
+    if (url.protocol !== 'http:') return false
+    const host = url.hostname.toLowerCase()
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
   } catch {
     return false
   }
@@ -122,8 +130,11 @@ function respond(response, status, body) {
 }
 
 /**
- * The composition's connection service, when this Host has one. Read lazily so
- * a Host without it still serves the route under the weaker checks below.
+ * The composition's connection service, when this Host has one. Resolved per
+ * request: Cordis returns `undefined` from `ctx.get()` until the provider fibre
+ * is ACTIVE, and Connection becomes active only after its own async init. A
+ * value captured at apply() time is therefore usually `undefined`, which left
+ * the route with no admission at all.
  * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
  * @returns {{ requestRejection?: (request: unknown) => unknown } | undefined} the service.
  */
@@ -137,29 +148,35 @@ function connectionOf(ctx) {
 
 /**
  * Admit one request, or answer it.
+ *
+ * Fails closed. The earlier version treated "no connection service" as "a
+ * non-Web Host, so only this machine can reach it"; that premise is false in
+ * the shipped composition (the service exists but activates later), and the
+ * result was a fully unauthenticated route answering cross-site requests.
  * @param {import('node:http').IncomingMessage} request - incoming request.
  * @param {import('node:http').ServerResponse} response - response to answer with on refusal.
  * @param {ReturnType<typeof connectionOf>} connection - the connection service, when present.
  * @returns {boolean} whether the request may proceed.
  */
 function admitted(request, response, connection) {
-  if (connection !== undefined && typeof connection?.requestRejection === 'function') {
-    let status
-    try {
-      status = connection.requestRejection(request)
-    } catch {
-      // A composition that cannot answer for this request must not open the
-      // route: fail closed rather than fall through to a weaker check.
-      status = 403
-    }
-    if (typeof status === 'number') {
-      respond(response, status, { ok: false, error: status === 401 ? 'unauthorized' : 'forbidden' })
-      return false
-    }
-    return true
+  if (typeof connection?.requestRejection !== 'function') {
+    // No fence available: refuse instead of guessing. The page retries once the
+    // Host finished mounting its connection service.
+    respond(response, 503, { ok: false, error: 'admission-unavailable' })
+    return false
   }
-  // No connection service (a non-Web Host, or a test composition): only this
-  // machine could reach a loopback listener anyway.
+  let status
+  try {
+    status = connection.requestRejection(request)
+  } catch {
+    // A composition that cannot answer for this request must not open the
+    // route: fail closed rather than fall through to a weaker check.
+    status = 403
+  }
+  if (typeof status === 'number') {
+    respond(response, status, { ok: false, error: status === 401 ? 'unauthorized' : 'forbidden' })
+    return false
+  }
   return true
 }
 
@@ -195,7 +212,6 @@ export function apply(ctx, config) {
     return
   }
   const store = new AccountStore({ ...ctx, credentials })
-  const connection = connectionOf(ctx)
 
   /**
    * The `read` operation: the page's one mount call. It returns the account
@@ -302,7 +318,6 @@ export function apply(ctx, config) {
     const previous = existing?.org
     const written = await store.update(current => ({
       ...current,
-      base: isOrigin(input?.base) ? input.base : current.base,
       accounts: current.accounts
         .filter(entry => previous === undefined || !sameOrg(entry.org, previous))
         .concat({ org, token }),
@@ -335,12 +350,16 @@ export function apply(ctx, config) {
   /** Operation table the route dispatches through. */
   const operations = { read, save, remove }
 
+  /** Operations that write the credential record. */
+  const MUTATING = new Set(['save', 'remove'])
+
   /**
    * @param {import('node:http').IncomingMessage} request - incoming request.
    * @param {import('node:http').ServerResponse} response - response.
    */
   const handle = async (request, response) => {
-    if (!admitted(request, response, connection)) return
+    // Resolve the fence at request time, not at apply() time.
+    if (!admitted(request, response, connectionOf(ctx))) return
     const method = request.method ?? 'GET'
     if (method !== 'GET' && method !== 'POST') {
       response.writeHead(405, { allow: 'GET, POST' })
@@ -365,9 +384,20 @@ export function apply(ctx, config) {
       respond(response, 400, { ok: false, error: 'unknown-operation' })
       return
     }
+    // A GET is a read. It must never reach an operation that rewrites the stored
+    // accounts: otherwise one image tag (`<img src="/__dsh-cbn-credits/api?op=remove&org=…">`)
+    // deletes or rewrites accounts without a body, a preflight, or a click.
+    if (method === 'GET' && MUTATING.has(operation)) {
+      respond(response, 405, { ok: false, error: 'method-not-allowed' })
+      return
+    }
     try {
       respond(response, 200, await run(input))
     } catch (error) {
+      if (error?.code === 'unsupported-version') {
+        respond(response, 409, { ok: false, error: 'unsupported-version' })
+        return
+      }
       ctx.logger?.warn?.(`[dsh-cbn-credits] ${operation} failed: ${error?.message ?? 'unknown error'}`)
       respond(response, 500, { ok: false, error: 'internal' })
     }

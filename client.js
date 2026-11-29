@@ -92,6 +92,9 @@ window.__ModuleLoader__.load({
       errAccountNotFound: '账号不存在，请刷新后重试',
       errOrgUndiscoverable: '这个令牌看不到任何组织，请展开「手动指定组织」自己填一个',
       errNoCredentials: '本机没有可用的凭据库，无法保存账号',
+      errBusy: '本机服务正在启动或繁忙，请稍后重试',
+      errTooLarge: '提交的内容过大',
+      errUnsupportedVersion: '本机记录由更新版本的插件写入，请先升级插件',
       errGeneric: '操作失败，请重试',
     }
 
@@ -156,6 +159,9 @@ window.__ModuleLoader__.load({
       errAccountNotFound: 'No such account — refresh and try again',
       errOrgUndiscoverable: 'This token sees no organization; open "Enter the organization" and type it',
       errNoCredentials: 'This machine has no credential store, so accounts cannot be saved',
+      errBusy: 'The local service is starting or busy. Try again in a moment.',
+      errTooLarge: 'The submitted data is too large',
+      errUnsupportedVersion: 'This machine\'s record was written by a newer build of the plugin. Update the plugin first.',
       errGeneric: 'The operation did not complete. Please try again.',
     }
 
@@ -424,6 +430,9 @@ window.__ModuleLoader__.load({
       'network': 'errNetwork',
       'timeout': 'errTimeout',
       'forbidden': 'errForbidden',
+      'busy': 'errBusy',
+      'too-large': 'errTooLarge',
+      'unsupported-version': 'errUnsupportedVersion',
       'not-found': 'errNotFound',
       'http': 'errHttp',
       'bad-body': 'errBadBody',
@@ -467,7 +476,15 @@ window.__ModuleLoader__.load({
       } catch {
         return { ok: false, code: 'network' }
       }
-      if (!response.ok) return { ok: false, code: 'network', status: response.status }
+      if (!response.ok) {
+        // Distinguish a refused session from an unreachable Host: both used to
+        // render as "Could not reach the local service", which hid the real cause.
+        if (response.status === 401 || response.status === 403) return { ok: false, code: 'forbidden', status: response.status }
+        if (response.status === 503) return { ok: false, code: 'busy', status: response.status }
+        if (response.status === 409) return { ok: false, code: 'unsupported-version', status: response.status }
+        if (response.status === 413) return { ok: false, code: 'too-large', status: response.status }
+        return { ok: false, code: 'network', status: response.status }
+      }
       try {
         const parsed = await response.json()
         if (parsed === null || typeof parsed !== 'object') return { ok: false, code: 'network' }
@@ -1036,6 +1053,18 @@ window.__ModuleLoader__.load({
         setSurface(undefined)
         setOrgChoices(undefined)
         setAccounts(body.accounts)
+        // A rename leaves the old organization's reading behind, keyed by the
+        // slug that no longer exists. Drop it, or adding that organization again
+        // in this session would show the stale number and timestamp as fresh.
+        if (typeof payload.replaces === 'string' && payload.replaces.length > 0) {
+          const stale = payload.replaces
+          setResults(current => {
+            if (!(stale in current)) return current
+            const next = { ...current }
+            delete next[stale]
+            return next
+          })
+        }
         if (typeof body.org === 'string' && body.org.length > 0) void read(body.org)
       }
 

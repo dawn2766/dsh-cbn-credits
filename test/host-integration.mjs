@@ -4,8 +4,8 @@
  * `$DSH_HOME/.credentials.yaml`, then calls the registered route handler with
  * synthetic HTTP objects.
  *
- * This exercises the production path end to end 鈥?route admission, operation
- * dispatch, document read/write, and the live CNB quota read 鈥?without a
+ * This exercises the production path end to end — route admission, operation
+ * dispatch, document read/write, and the live CNB quota read — without a
  * browser session. It writes to a temporary copy of the credential file, never
  * the live one.
  *
@@ -176,7 +176,8 @@ function makeExchange(body, method = 'POST') {
   const request = {
     method,
     url: '/__dsh-cbn-credits/api',
-    headers: {},
+    // A loopback Host, so the stand-in `connection` fence admits the request.
+    headers: { host: '127.0.0.1:14066' },
     on(event, handler) {
       if (event === 'data') for (const chunk of chunks) handler(chunk)
       if (event === 'end') handler()
@@ -231,6 +232,18 @@ try {
   const credentials = new FileCredentials(sandbox)
   const { context, services, warnings } = makeContext(credentials)
   services.webServer = makeWebServer()
+  // The route fails closed without the composition's Host/Origin fence, so the
+  // harness stands in for `connection.requestRejection`. This also makes the
+  // fence's absence testable: dropping the service must yield 503, not 200.
+  services.connection = {
+    requestRejection(request) {
+      const host = String(request.headers?.host ?? '').replace(/:\d+$/, '')
+      const origin = request.headers?.origin
+      if (host !== '127.0.0.1' && host !== 'localhost') return 403
+      if (origin !== undefined && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(String(origin))) return 403
+      return undefined
+    },
+  }
 
   const { apply } = await import('../index.js')
   apply(context, {})
@@ -302,6 +315,75 @@ try {
     throw new Error(`an edit of a missing account reported ${JSON.stringify(staleEdit.body)}`)
   }
   step('editing an unknown account is refused', staleEdit.body.error)
+
+  // 5. Security: the route must fail closed when the Host/Origin fence is absent,
+  //    must refuse a mutating GET, and must not let a request choose where a
+  //    stored token is sent.
+  {
+    const saved = services.connection
+    delete services.connection
+    try {
+      const unguarded = await call({ op: 'read' })
+      if (unguarded.status !== 503 || unguarded.body.error !== 'admission-unavailable') {
+        throw new Error(`route without the fence answered ${JSON.stringify(unguarded)}`)
+      }
+      step('without the Host/Origin fence the route fails closed', `${unguarded.status}/${unguarded.body.error}`)
+    } finally {
+      services.connection = saved
+    }
+  }
+
+  {
+    const { request, response } = makeExchange({ op: 'read' }, 'GET')
+    request.url = '/__dsh-cbn-credits/api?op=remove&org=Dawn2766'
+    await route.handler(request, response)
+    if (response.status !== 405) {
+      throw new Error(`a mutating GET answered ${response.status}`)
+    }
+    const after = await call({ op: 'read' })
+    if (!after.body.accounts.some(account => account.org === 'Dawn2766')) {
+      throw new Error('a GET removed an account')
+    }
+    step('a mutating GET is refused and changes nothing', response.status)
+  }
+
+  {
+    const hijack = await call({ op: 'save', org: 'HijackOrg', token: 'harness-token-123456', base: 'https://attacker.example' })
+    if (hijack.body.ok === true && String(hijack.body.base).includes('attacker.example')) {
+      throw new Error('a request chose the API base the token is sent to')
+    }
+    const state = await call({ op: 'read' })
+    if (String(state.body.base).includes('attacker.example')) {
+      throw new Error('a request-settable base was persisted')
+    }
+    await call({ op: 'remove', org: 'HijackOrg' })
+    step('a request cannot set the API base', String(state.body.base))
+  }
+
+  // 6. A record written by a newer build is refused, not read as v2 and rewritten.
+  {
+    const before = readFileSync(sandbox, 'utf8')
+    const bumped = before.replace(/(dsh-cbn-credits\/accounts:[\s\S]*?version:\s*)2/, '$199')
+    if (bumped === before) throw new Error('could not locate the accounts record version to bump')
+    writeFileSync(sandbox, bumped, 'utf8')
+    const relisted = new FileCredentials(sandbox)
+    const { context: ctx2, services: services2 } = makeContext(relisted)
+    services2.webServer = makeWebServer()
+    services2.connection = services.connection
+    const { apply: apply2 } = await import('../index.js?unsupported-version=1')
+    apply2(ctx2, {})
+    const route2 = services2.webServer.routes.get('/__dsh-cbn-credits/api')
+    const exchange = makeExchange({ op: 'save', org: 'Newer', token: 'harness-token-123456' })
+    await route2.handler(exchange.request, exchange.response)
+    if (exchange.response.status !== 409) {
+      throw new Error(`an unsupported record version answered ${exchange.response.status}`)
+    }
+    if (readFileSync(sandbox, 'utf8') !== bumped) {
+      throw new Error('an unsupported record version was rewritten')
+    }
+    writeFileSync(sandbox, before, 'utf8')
+    step('a record from a newer build is refused and left untouched', exchange.response.status)
+  }
 
   // 4d. One organization is one allowance, so it may appear once. A different
   //     spelling of a listed organization is the same account, not a second one.

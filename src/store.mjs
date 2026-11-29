@@ -47,6 +47,11 @@ export function readDocument(record) {
   if (record === null || typeof record !== 'object' || record.kind !== 'grant') return empty
   const payload = record.payload
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return empty
+  // Only the record's own version is understood. A newer build's record is not
+  // read as if it were this one, and is never rewritten with fields dropped.
+  if (typeof payload.version === 'number' && payload.version > VERSION) {
+    return { ...empty, unsupportedVersion: payload.version }
+  }
   const base = typeof payload.base === 'string' ? payload.base : ''
   const rawAccounts = Array.isArray(payload.accounts) ? payload.accounts : []
   const tokens = new Map()
@@ -102,10 +107,18 @@ export class AccountStore {
    * @returns {Promise<ReturnType<typeof readDocument>>} the document after the write.
    */
   async update(mutate) {
-    const next = await this.ctx.credentials.modifyRecord(this.keyFor(), async current => ({
-      kind: 'grant',
-      payload: mutate(readDocument(current)),
-    }))
+    const next = await this.ctx.credentials.modifyRecord(this.keyFor(), async current => {
+      const document = readDocument(current)
+      // Rewriting a record this build does not understand would drop whatever
+      // the newer version stored. Refuse instead of silently downgrading it.
+      if (document.unsupportedVersion !== undefined) {
+        throw Object.assign(
+          new Error(`stored accounts record is version ${document.unsupportedVersion}; this build understands ${VERSION}`),
+          { code: 'unsupported-version' },
+        )
+      }
+      return { kind: 'grant', payload: mutate(document) }
+    })
     return readDocument(next)
   }
 

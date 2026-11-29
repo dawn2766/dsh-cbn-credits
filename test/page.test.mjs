@@ -236,6 +236,37 @@ test('an edit sends the organization it replaces', async () => {
   assert.deepEqual(saves, [{ op: 'save', org: 'Jarlic12', token: 'newtokentoken', replaces: 'Jarlic12' }])
 })
 
+test('a rename drops the old organization\'s stale reading', async () => {
+  const renamedAccounts = [
+    { org: 'Dawn2766', hasToken: true },
+    { org: 'Renamed', hasToken: true },
+  ]
+  const stub = async body => {
+    if (body.op === 'save') return { ok: true, org: 'Renamed', accounts: renamedAccounts }
+    if (body.op === 'read' && body.org === 'Renamed') {
+      // Deliberately answer with no result for Renamed: if the page reused the
+      // old organization's reading, its numbers would still appear on the card.
+      return { ok: true, readAt: Date.UTC(2026, 10, 29, 8, 0, 0), accounts: renamedAccounts,
+        results: [{ org: 'Renamed', ok: false, code: 'org-not-found' }] }
+    }
+    return hostStub()(body)
+  }
+  const { tree, rerender } = await mountPage(stub)
+  press(button(cardOf(tree, 'Jarlic12'), '编辑'))
+  const dialog = byRole(await rerender(), 'dialog')
+  // The organization field lives behind the disclosure.
+  press(elementsOf(dialog).find(element => element.props['aria-expanded'] === 'false'))
+  const expanded = byRole(await rerender(), 'dialog')
+  type(inputsOf(expanded)[1], 'Renamed')
+  const typed = await rerender()
+  elementsOf(typed).find(element => element.type === 'form').props.onSubmit({ preventDefault() {} })
+  await rerender()
+  const renamed = cardOf(await rerender(), 'Renamed')
+  const text = textOf(renamed).join(' ')
+  assert.ok(!text.includes('5546.55'), `a stale reading survived the rename: ${text}`)
+  assert.ok(!text.includes('1163.574'), `a stale reading survived the rename: ${text}`)
+})
+
 test('removing an account asks for confirmation, names the consequence, and focuses Cancel', async () => {
   const { tree, calls, rerender } = await mountPage()
   press(button(cardOf(tree, 'Jarlic12'), '移除'))
