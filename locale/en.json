@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CBN credits",
-    "description": "Adds a Settings page, CBN credits, that lists several CBN accounts — one organization each — with their AI credits, dev core-hours and CI core-hours as used and total, and lets you add, edit and remove them there. Each account's CNB token is stored only in this machine's credential store and is read by the local service, never by the page. Reads happen when the page opens and when you press Refresh."
+    "description": "Adds a CBN credits page to DeepSeek Harness settings. It lists several CBN accounts — one organization each — with their AI credits, dev core-hours and CI core-hours as used and total, and lets you add, edit and remove them there. Each account's CNB token is stored only in this machine's credential store and is read by the local service; reads happen when the page opens and when you press Refresh."
   }
 }
