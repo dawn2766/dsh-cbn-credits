@@ -8,13 +8,20 @@
 # The CNB tokens and the relay's system key live in the Harness credential store,
 # never here: this file is world-readable and lands in the profile directory.
 #
+# `id` and `name` answer two different questions and must not be the same string.
+# `id` is the Loader entry, the identity a profile override addresses; `name` is
+# the module to resolve. Every shipped bundle keeps them apart (id `session`,
+# name `@deepseek-ai/dsh-session`), and the plugin page prints the two separately
+# for exactly that reason: with both set to the package name, the page shows that
+# name twice — once as the row id and once as the module name.
+#
 # Override only what you need. A profile row naming the same id REPLACES this
 # entry's config wholesale — the loader assigns the field rather than merging.
-#   - id: dsh-cbn-credits
+#   - id: cbn-credits
 #     config:
 #       base: https://api.cnb.cool
 - insert:
-    - id: dsh-cbn-credits
+    - id: cbn-credits
       name: 'dsh-cbn-credits'
       config:
         # CNB API origin. Leave empty for the public platform; a self-hosted

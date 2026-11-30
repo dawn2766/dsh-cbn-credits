@@ -5,6 +5,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import { normalize, fetchQuota, discoverOrgs, QuotaError, CNB_API_BASE, QUOTA_ERRORS } from '../src/quota.mjs'
 import {
@@ -367,4 +368,38 @@ test('PoolStore.publicState never carries the key', () => {
   const state = PoolStore.publicState({ baseUrl: 'https://relay.example.com', key: 'sk-secret-value' })
   assert.deepEqual(state, { baseUrl: 'https://relay.example.com', hasKey: true, configured: true })
   assert.ok(!JSON.stringify(state).includes('sk-secret-value'))
+})
+
+test('the patch entry keeps its row id apart from its module name', () => {
+  // The plugin page renders the row id and the module name as two separate
+  // lines, each suppressed only when it equals the *title*. Setting both to the
+  // package name therefore printed that name twice under the description. Every
+  // shipped bundle keeps them apart (`id: session`, `name: @deepseek-ai/dsh-…`),
+  // and this pins the same split for this bundle.
+  //
+  // The reader is a scanner rather than `mini-yaml`, which is deliberately
+  // limited to the credential document's shape: the patch file starts with a
+  // root-level list of layers, and widening that reader to cover it would weaken
+  // the check it exists for. Comments are skipped, so the documented example in
+  // the header cannot satisfy this test.
+  const source = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const rows = []
+  let pendingId
+  for (const line of source.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (trimmed === '' || trimmed.startsWith('#')) continue
+    const id = /^-\s+id:\s*(\S+)$/.exec(trimmed)
+    if (id !== null) { pendingId = id[1]; continue }
+    const name = /^name:\s*(\S+)$/.exec(trimmed)
+    if (name !== null && pendingId !== undefined) {
+      rows.push({ id: pendingId, name: name[1].replace(/^['"]|['"]$/g, '') })
+      pendingId = undefined
+    }
+  }
+  assert.equal(rows.length, 1, `expected one inserted row, read ${JSON.stringify(rows)}`)
+  const [row] = rows
+  assert.equal(row.name, 'dsh-cbn-credits', 'the module name is the package name')
+  assert.notEqual(row.id, row.name, 'a row id equal to the module name repeats it on the page')
+  // A row id is a short identity, not a package specifier: no scope, no prefix.
+  assert.doesNotMatch(row.id, /^@|^dsh-/, `row id ${row.id} reads like a package name`)
 })
