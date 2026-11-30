@@ -141,6 +141,64 @@ test('the active account offers no switch button; the others do', async () => {
   assert.equal(switches.length, 2)
 })
 
+test('a pool whose read has not answered offers nothing yet', async () => {
+  // The mount issues two reads, and the account one can land first. Before the
+  // pool answers the page cannot know whether a key is stored, so it must not
+  // show the import invitation even for a moment: that flash is a control
+  // contradicting the stored key, and it is what an operator sees on every
+  // page switch.
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const { tree, rerender } = await mountPage(async body => {
+    if (body.op === 'pool') {
+      await gate
+      return {
+        ok: true,
+        pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
+        configured: true,
+        view: VIEW,
+      }
+    }
+    return hostStub()(body)
+  })
+  const panel = panelOf(tree)
+  assert.equal(panel.props['data-pool'], 'unread', 'the panel names its undecided state')
+  // No control at all: not the import button, not its invitation copy.
+  assert.deepEqual(elementsOf(panel).filter(element => element.type === 'button'), [])
+  assert.ok(!textOf(panel).join('').includes('导入系统级 Key'))
+  assert.ok(!textOf(panel).join('').includes('还没有导入系统级 API Key'))
+  // It still says it is working, rather than rendering an empty shell.
+  assert.ok(textOf(panel).join('').includes('正在读取调用链路'))
+
+  // Once the answer lands the panel becomes the real thing and never passes
+  // through the unconfigured invitation on the way.
+  release()
+  const settled = panelOf(await rerender())
+  assert.equal(settled.props['data-pool'], 'configured')
+})
+
+test('an unconfigured pool still invites the operator once the read lands', async () => {
+  const { tree } = await mountPage(hostStub({
+    pool: { baseUrl: '', hasKey: false, configured: false },
+  }))
+  assert.ok(button(panelOf(tree), '导入系统级 Key'))
+})
+
+test('a refused first read reports the failure without claiming no key is stored', async () => {
+  // The Host answering "no" to the whole read means the coordinates — and so
+  // whether a key exists — are unknown. Offering Import here would tell an
+  // operator to import a key that may already be imported.
+  const { tree } = await mountPage(async body => {
+    if (body.op === 'pool') return { ok: false, error: 'network' }
+    return hostStub()(body)
+  })
+  const panel = panelOf(tree)
+  assert.equal(panel.props['data-pool'], 'unknown')
+  assert.ok(textOf(panel).join('').includes('读取调用链路失败'))
+  assert.equal(button(panel, '导入系统级 Key'), undefined)
+  assert.ok(button(panel, '重试'), 'the retry is still there')
+})
+
 /* ---------------------------------------------------------------- actions */
 
 test('switching the active account posts the selected account', async () => {

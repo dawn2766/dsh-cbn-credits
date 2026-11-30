@@ -1201,10 +1201,18 @@ window.__ModuleLoader__.load({
       const [surface, setSurface] = React.useState(undefined)
 
       // The call chain: its stored coordinates, the live view from the relay, and
-      // the reason a read failed. `view` stays undefined until the first read lands.
+      // the reason a read failed. `pool` stays undefined until the first read
+      // lands — that undefined is the whole point: the page cannot tell an
+      // imported key from an absent one before the Host answers, and guessing
+      // "not imported" would flash the import invitation on every mount.
       const [pool, setPool] = React.useState(undefined)
       const [poolView, setPoolView] = React.useState(undefined)
       const [poolViewError, setPoolViewError] = React.useState(undefined)
+      // True until the first pool read settles, whatever it settles to. This is
+      // separate from `poolReading`, which belongs to the panel's own refresh:
+      // the first read is the mount's, and the panel is not yet on screen.
+      const [poolLoaded, setPoolLoaded] = React.useState(false)
+      // The panel's own read in flight, after it is already showing a pool.
       const [poolReading, setPoolReading] = React.useState(false)
 
       const [saving, setSaving] = React.useState(false)
@@ -1295,6 +1303,7 @@ window.__ModuleLoader__.load({
         if (body?.pool !== undefined) setPool(body.pool)
         setPoolView(body?.view)
         setPoolViewError(body?.viewError)
+        setPoolLoaded(true)
       }
 
       /** Read the pool's live state. Independent of the account cards. */
@@ -1304,6 +1313,9 @@ window.__ModuleLoader__.load({
           const body = await callHost({ op: 'pool', action: 'read' })
           if (body.ok !== true) {
             setPoolViewError(body.code ?? body.error ?? 'network')
+            // A refused read still settles the mount: the panel must stop
+            // claiming it is waiting and name the reason instead.
+            setPoolLoaded(true)
             return
           }
           applyPool(body)
@@ -1462,6 +1474,7 @@ window.__ModuleLoader__.load({
         h(PoolSection, {
           key: 'pool',
           pool,
+          loaded: poolLoaded,
           view: poolView,
           viewError: poolViewError,
           reading: poolReading,
@@ -1735,18 +1748,41 @@ window.__ModuleLoader__.load({
      * The call-chain panel: which account is spending, in what order, and the two
      * edits an operator needs (`select` and reorder).
      *
-     * States, in the order they are decided: unconfigured -> an invitation; loading
-     * -> one line; read failure -> the reason plus a retry; configured -> the chain.
-     * The in-use account is part of the header line, so the panel needs no
-     * separate block for it.
+     * States, in the order they are decided: not read yet -> one reading line with
+     * no controls; unconfigured -> an invitation; loading -> one line; read
+     * failure -> the reason plus a retry; configured -> the chain.
+     *
+     * The first state exists because the page cannot know whether a key is stored
+     * before the Host answers. Treating "not answered" as "not imported" cost a
+     * visible import invitation on every mount and every page switch — a control
+     * that contradicted the stored key for as long as the read took. Nothing is
+     * decided until the answer lands.
      */
     function PoolSection({
-      pool, view, viewError, reading, busy, t,
+      pool, loaded, view, viewError, reading, busy, t,
       onImport, onForget, onRetry, onSelect, onMove,
     }) {
       const configured = pool?.configured === true
       let body = null
-      if (!configured) {
+      if (!loaded && !configured) {
+        // The header stays, so the panel does not appear and disappear; only its
+        // body says the read is still out, and no button is offered until it is.
+        body = h('p', { className: 'cbcr-poolStatus', role: 'status' }, t('poolReading'))
+      } else if (viewError !== undefined && !configured) {
+        // The read failed before it said whether a key exists. Claiming "nothing
+        // imported" here would be a guess dressed as a fact — and it would offer
+        // the import control to an operator who may already have one.
+        body = div('cbcr-empty', null,
+          div('cbcr-emptyTitle', null, t('poolReadFailed')),
+          div('cbcr-emptyHint', null, errorText(t, { code: viewError })),
+          div('cbcr-emptyAction', null,
+            h('button', {
+              type: 'button', className: 'cbcr-btn', disabled: busy,
+              onClick: event => onRetry(event.currentTarget),
+            }, t('retry')),
+          ),
+        )
+      } else if (!configured) {
         body = div('cbcr-empty', null,
           div('cbcr-emptyTitle', null, t('poolNotSet')),
           div('cbcr-emptyHint', null, t('poolNotSetHint')),
@@ -1782,7 +1818,14 @@ window.__ModuleLoader__.load({
       }
 
       const active = configured && view !== undefined ? view.accounts.find(entry => entry.active) : undefined
-      return div('cbcr-pool', { 'data-pool': configured ? 'configured' : 'unconfigured' },
+      // `unread` is its own state on the element, so a stylesheet (and a test)
+      // can tell "not decided yet" from "decided: nothing imported". A refused
+      // read is `unknown`: we did not learn that nothing is stored, only that we
+      // could not ask, so the panel must not advertise the import control.
+      const state = configured
+        ? 'configured'
+        : (pool === undefined ? (loaded && viewError !== undefined ? 'unknown' : 'unread') : 'unconfigured')
+      return div('cbcr-pool', { 'data-pool': state },
         div('cbcr-poolHead', null,
           div('cbcr-poolTitles', null,
             h('span', { className: 'cbcr-poolTitle' }, t('poolTitle')),
