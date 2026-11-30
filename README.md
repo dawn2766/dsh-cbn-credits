@@ -1,3 +1,5 @@
+# dsh-cbn-credits
+
 在 DeepSeek Harness 的**设置**里提供 **CBN 额度**页：把多个 CBN 账号（一个账号对应一个组织）的 AI 积分、开发核时与 CI 核时列在一起，显示各自的已用量与总量，并可在页内添加、编辑、移除；同一页还给出中转服务**调用链路**的当前账号与优先级。
 
 ## 为什么
@@ -94,7 +96,7 @@ https://github.com/dawn2766/dsh-cbn-credits
 插件配置只有一项，在 `cordis.patch.yml`：
 
 ```yaml
-- id: dsh-cbn-credits
+- id: cbn-credits
   config:
     base: ''            # CNB API 源，留空用 https://api.cnb.cool
 ```

@@ -8,12 +8,10 @@
 # The CNB tokens and the relay's system key live in the Harness credential store,
 # never here: this file is world-readable and lands in the profile directory.
 #
-# `id` and `name` answer two different questions and must not be the same string.
 # `id` is the Loader entry, the identity a profile override addresses; `name` is
-# the module to resolve. Every shipped bundle keeps them apart (id `session`,
-# name `@deepseek-ai/dsh-session`), and the plugin page prints the two separately
-# for exactly that reason: with both set to the package name, the page shows that
-# name twice — once as the row id and once as the module name.
+# the module to resolve. Convention keeps them distinct (id `session`, name
+# `@deepseek-ai/dsh-session`), and the plugin page happens to print both, so an
+# id equal to the module name shows that name twice under the description.
 #
 # Override only what you need. A profile row naming the same id REPLACES this
 # entry's config wholesale — the loader assigns the field rather than merging.
