@@ -11,6 +11,7 @@ import {
   ACCOUNT_ERRORS, AccountError, publicAccount, readAccountList, sameOrg, sortAccounts, validateAccount,
 } from '../src/accounts.mjs'
 import { readDocument } from '../src/store.mjs'
+import { isConfigured, normalizePool, PoolStore, readPool } from '../src/pool.mjs'
 
 /** The real `/charge/quota` shape captured from a live account. */
 const QUOTA = {
@@ -300,4 +301,70 @@ test('readDocument keeps only the fields the model defines', () => {
     },
   })
   assert.deepEqual(document.accounts, [{ org: 'Dawn2766', token: 'aaa' }])
+})
+
+/* ------------------------------------------------------------- pool storage */
+
+test('readPool tolerates a missing, malformed, or foreign record', () => {
+  for (const record of [
+    undefined,
+    null,
+    {},
+    { kind: 'api-key', payload: { baseUrl: 'https://a.example', key: 'k' } },
+    { kind: 'grant' },
+    { kind: 'grant', payload: [] },
+    { kind: 'grant', payload: { baseUrl: 42, key: { nested: true } } },
+  ]) {
+    assert.deepEqual(readPool(record), { baseUrl: '', key: '' })
+  }
+})
+
+test('readPool keeps only a safe origin and a string key', () => {
+  // A plaintext or credential-bearing origin must not survive a read: the key
+  // would then be sent there on the next request.
+  assert.deepEqual(
+    readPool({ kind: 'grant', payload: { baseUrl: 'http://evil.example', key: 'sk-x' } }),
+    { baseUrl: '', key: 'sk-x' })
+  assert.deepEqual(
+    readPool({ kind: 'grant', payload: { baseUrl: 'https://u:p@a.example', key: 'sk-x' } }),
+    { baseUrl: '', key: 'sk-x' })
+  assert.deepEqual(
+    readPool({ kind: 'grant', payload: { baseUrl: 'https://ai.caralin.love', key: 'sk-x', extra: 1 } }),
+    { baseUrl: 'https://ai.caralin.love', key: 'sk-x' })
+})
+
+test('normalizePool reduces a pasted API root to the relay origin', () => {
+  // A relay serves /pool/state beside /v1, so both spellings must mean one pool.
+  for (const input of ['https://ai.caralin.love', 'https://ai.caralin.love/', 'https://ai.caralin.love/v1',
+    'https://ai.caralin.love/v1/']) {
+    const document = normalizePool({ baseUrl: input, key: 'sk-abc12345' })
+    assert.equal(document.baseUrl, 'https://ai.caralin.love')
+    assert.equal(document.key, 'sk-abc12345')
+  }
+})
+
+test('normalizePool refuses an address it would have to guess about', () => {
+  for (const baseUrl of ['', '   ', 'ai.caralin.love', 'ftp://a.example', 'http://a.example',
+    'https://a.example/deeper/path', 'https://a.example?x=1']) {
+    assert.throws(() => normalizePool({ baseUrl, key: 'sk-abc12345' }), /base-url/, baseUrl)
+  }
+})
+
+test('normalizePool refuses a missing or unusable key', () => {
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: '' }), /key-required/)
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: 'short' }), /key-invalid/)
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: 'sk-has space' }), /key-invalid/)
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: `sk-${'a'.repeat(600)}` }), /key-invalid/)
+})
+
+test('isConfigured needs both coordinates', () => {
+  assert.equal(isConfigured({ baseUrl: 'https://a.example', key: 'sk-abc' }), true)
+  assert.equal(isConfigured({ baseUrl: '', key: 'sk-abc' }), false)
+  assert.equal(isConfigured({ baseUrl: 'https://a.example', key: '' }), false)
+})
+
+test('PoolStore.publicState never carries the key', () => {
+  const state = PoolStore.publicState({ baseUrl: 'https://ai.caralin.love', key: 'sk-secret-value' })
+  assert.deepEqual(state, { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true })
+  assert.ok(!JSON.stringify(state).includes('sk-secret-value'))
 })

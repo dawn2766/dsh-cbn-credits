@@ -1,10 +1,12 @@
 /**
  * Host half of the CBN credits bundle.
  *
- * It owns three things and nothing else:
+ * It owns four things and nothing else:
  *   1. the account document, in the Harness credential store (`AccountStore`);
- *   2. one same-origin `webServer` route the Settings page calls;
- *   3. the quota reads themselves, so no page ever holds a CNB token.
+ *   2. the relay-pool coordinates, in a second credential record (`PoolStore`);
+ *   3. one same-origin `webServer` route the Settings page calls;
+ *   4. the quota and pool reads themselves, so no page ever holds a CNB token or
+ *      the pool's system key.
  *
  * The route is a direct `webServer` registration, so the composition does not
  * fence it: every request is admitted through `connection.requestRejection`
@@ -12,12 +14,18 @@
  * Host's own routes are.
  *
  * An account is a CNB organization. CNB meters the allowance per organization,
- * so the slug is the identity the page addresses accounts by.
+ * so the slug is the identity the page addresses accounts by. The pool is a
+ * different subject: one relay origin plus one system key that spends several
+ * accounts' credits in priority order, and it lives in its own record so a pool
+ * edit can never rewrite an account.
  *
  * @module dsh-cbn-credits
  */
 
 import { AccountError, sameOrg, validateAccount } from './src/accounts.mjs'
+import { isOrigin } from './src/origins.mjs'
+import { fetchPool, POOL_ERRORS, PoolError, updatePool } from './src/pool-client.mjs'
+import { isConfigured, normalizePool, PoolStore } from './src/pool.mjs'
 import { discoverOrgs, fetchQuota, QuotaError, QUOTA_ERRORS } from './src/quota.mjs'
 import { AccountStore } from './src/store.mjs'
 
@@ -38,29 +46,6 @@ const TIMEOUT_MS = 15_000
 
 /** Largest number of accounts in one document. */
 const MAX_ACCOUNTS = 24
-
-/**
- * The accepted document-level API origins.
- *
- * Only `https:` is accepted, unless the origin is loopback (a local test CNB
- * instance). Every stored CNB token is sent to this origin as a `Bearer`
- * credential, so a plaintext origin would put the token on the wire, and a
- * request-chosen origin would let a caller redirect the token anywhere.
- * @param {unknown} value - candidate origin.
- * @returns {boolean} whether the value is an acceptable origin.
- */
-function isOrigin(value) {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 200) return false
-  try {
-    const url = new URL(value)
-    if (url.protocol === 'https:') return true
-    if (url.protocol !== 'http:') return false
-    const host = url.hostname.toLowerCase()
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
-  } catch {
-    return false
-  }
-}
 
 /**
  * Read a bounded JSON request body.
@@ -212,6 +197,107 @@ export function apply(ctx, config) {
     return
   }
   const store = new AccountStore({ ...ctx, credentials })
+  const pools = new PoolStore({ ...ctx, credentials })
+
+  /**
+   * Read the pool's live state from the relay, given its stored coordinates.
+   *
+   * The relay is the authority on both facts this page shows — the priority order
+   * and which member is spending credits now — so the page never caches either.
+   * A transport or auth failure is reported as a stable code, and the stored
+   * coordinates still come back so the operator can fix them.
+   * @param {import('./src/pool.mjs').readPool extends never ? never : {baseUrl: string, key: string}} document - stored coordinates.
+   * @returns {Promise<Record<string, unknown>>} the response body.
+   */
+  const poolState = async document => {
+    const publicPool = PoolStore.publicState(document)
+    if (!isConfigured(document)) {
+      return { ok: true, pool: publicPool, configured: false }
+    }
+    try {
+      const view = await fetchPool(document)
+      return { ok: true, pool: publicPool, configured: true, view }
+    } catch (error) {
+      const poolError = error instanceof PoolError ? error : undefined
+      // The detail names a transport reason or a status, never the key.
+      if (poolError?.detail !== undefined) {
+        ctx.logger?.warn?.(`[dsh-cbn-credits] pool: ${poolError.code} ${JSON.stringify(poolError.detail)}`)
+      }
+      return {
+        ok: true,
+        pool: publicPool,
+        configured: true,
+        viewError: poolError?.code ?? POOL_ERRORS.BAD_RESPONSE,
+      }
+    }
+  }
+
+  /**
+   * The `pool` operation: read the pool, or change it.
+   *
+   * Sub-actions share one route on purpose — the page has exactly one pool subject,
+   * and splitting `read`/`save`/`select` into three operations would triple the
+   * validation for no gain. `action` names which.
+   * @param {Record<string, unknown>} input - submitted fields.
+   * @returns {Promise<Record<string, unknown>>} the response body.
+   */
+  const pool = async input => {
+    const action = typeof input?.action === 'string' ? input.action : 'read'
+    const document = await pools.read()
+    if (action === 'read') {
+      return poolState(document)
+    }
+    if (action === 'save') {
+      let next
+      try {
+        next = normalizePool(input)
+      } catch (error) {
+        return { ok: false, error: error.code, field: error.field, pool: PoolStore.publicState(document) }
+      }
+      const written = await pools.write(next)
+      return { ok: true, ...(await poolState(written)) }
+    }
+    if (action === 'forget') {
+      const written = await pools.write({ baseUrl: '', key: '' })
+      return { ok: true, configured: false, pool: PoolStore.publicState(written) }
+    }
+    if (action === 'select' || action === 'order') {
+      // Both edits need live coordinates; a pool that is not configured has
+      // nothing to steer, and saying so is better than a generic failure.
+      if (!isConfigured(document)) {
+        return { ok: false, error: POOL_ERRORS.NOT_CONFIGURED, pool: PoolStore.publicState(document) }
+      }
+      const change = {}
+      if (action === 'select') {
+        const active = typeof input?.active === 'string' ? input.active : ''
+        if (active.length === 0) {
+          return { ok: false, error: 'pool-account-required', field: 'active' }
+        }
+        change.active = active
+      } else {
+        if (!Array.isArray(input?.chain)) {
+          return { ok: false, error: 'pool-chain-required', field: 'chain' }
+        }
+        change.chain = input.chain.filter(item => typeof item === 'string')
+      }
+      try {
+        const view = await updatePool(document, change)
+        return { ok: true, pool: PoolStore.publicState(document), configured: true, view }
+      } catch (error) {
+        const poolError = error instanceof PoolError ? error : undefined
+        if (poolError?.detail !== undefined) {
+          ctx.logger?.warn?.(`[dsh-cbn-credits] pool ${action}: ${poolError.code}`)
+        }
+        return {
+          ok: false,
+          error: poolError?.code ?? POOL_ERRORS.BAD_RESPONSE,
+          pool: PoolStore.publicState(document),
+          configured: true,
+        }
+      }
+    }
+    return { ok: false, error: 'unknown-pool-action' }
+  }
 
   /**
    * The `read` operation: the page's one mount call. It returns the account
@@ -348,10 +434,10 @@ export function apply(ctx, config) {
   }
 
   /** Operation table the route dispatches through. */
-  const operations = { read, save, remove }
+  const operations = { read, save, remove, pool }
 
   /** Operations that write the credential record. */
-  const MUTATING = new Set(['save', 'remove'])
+  const MUTATING = new Set(['save', 'remove', 'pool'])
 
   /**
    * @param {import('node:http').IncomingMessage} request - incoming request.

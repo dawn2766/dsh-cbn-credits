@@ -19,6 +19,9 @@
     "src/accounts.mjs",
     "src/quota.mjs",
     "src/store.mjs",
+    "src/pool.mjs",
+    "src/pool-client.mjs",
+    "src/origins.mjs",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -26,7 +29,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/logic.test.mjs test/page.test.mjs",
+    "test": "node --test test/logic.test.mjs test/page.test.mjs test/pool.test.mjs",
     "check": "node scripts/check-locales.mjs && node scripts/check-keys.mjs && node scripts/check-classes.mjs && node scripts/check-theme.mjs",
     "test:host": "node test/host-integration.mjs",
     "test:live": "node test/host-integration.mjs --live"

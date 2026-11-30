@@ -95,6 +95,50 @@ window.__ModuleLoader__.load({
       errBusy: '本机服务正在启动或繁忙，请稍后重试',
       errTooLarge: '提交的内容过大',
       errGeneric: '操作失败，请重试',
+      poolTitle: 'CBN 调用链路',
+      poolIntro: '一个系统级 API Key，按优先级依次消耗多个账号的 AI 积分；额度见底才切换。',
+      poolNotSet: '还没有导入系统级 API Key',
+      poolNotSetHint: '填写中转地址与系统级 API Key 后，这里会显示当前在用的账号与优先级。',
+      poolImport: '导入系统级 Key',
+      poolEdit: '修改接入',
+      poolForget: '移除接入',
+      poolAddress: '中转地址',
+      poolAddressHint: '例如 https://ai.caralin.love；末尾的 /v1 可写可不写。',
+      poolKey: '系统级 API Key',
+      poolKeyHint: '它只保存在本机凭据库，页面看不到它。',
+      poolKeyKeep: '留空则保留当前的系统级 API Key',
+      poolReading: '正在读取调用链路…',
+      poolReadFailed: '读取调用链路失败',
+      poolEmpty: '调用链路是空的',
+      poolEmptyHint: '在中转端为这个系统级 Key 配置优先级顺序。',
+      poolActive: '当前在用',
+      poolActiveNone: '没有在用的账号',
+      poolActiveHint: '额度见底时，中转会自动切到下一个账号，并一直使用它。',
+      poolSwitchTo: '改用',
+      poolOrder: '优先级',
+      poolMoveUp: '上移',
+      poolMoveDown: '下移',
+      poolUnregistered: '工作区未就绪',
+      poolAccountKey: '账号级 Key 仍可单独使用，两者并存。',
+      poolEditTitle: '导入系统级 API Key',
+      poolEditDescription: '填写中转地址与系统级 API Key，用来查看并调整这条调用链路。',
+      poolForgetTitle: '移除调用链路接入？',
+      poolForgetDescription: '本机会忘记这个系统级 API Key；中转端的账号与额度不受影响。',
+      errPoolNetwork: '连不上中转服务',
+      errPoolTimeout: '中转服务响应超时',
+      errPoolUnauthorized: '系统级 API Key 无效，或中转端还没配置这条链路',
+      errPoolForbidden: '中转服务拒绝了这个请求',
+      errPoolNotConfigured: '中转端还没有配置积分池',
+      errPoolBadRequest: '中转服务认为这次改动不合法',
+      errPoolBadResponse: '中转服务的响应无法识别',
+      errPoolHttp: '中转服务返回了错误',
+      errPoolUrlRequired: '请填写中转地址',
+      errPoolUrlInvalid: '中转地址必须是不带路径的 https 地址',
+      errPoolKeyRequired: '请填写系统级 API Key',
+      errPoolKeyInvalid: '系统级 API Key 的格式不对',
+      errPoolChainRequired: '调用链路不能为空',
+      errPoolAccountRequired: '请选择一个账号',
+      errPoolUnknownAccount: '中转端没有这个账号',
     }
 
     const en = {
@@ -161,6 +205,50 @@ window.__ModuleLoader__.load({
       errBusy: 'The local service is starting or busy. Try again in a moment.',
       errTooLarge: 'The submitted data is too large',
       errGeneric: 'The operation did not complete. Please try again.',
+      poolTitle: 'CBN call chain',
+      poolIntro: 'One system key spends several accounts\' AI credits in priority order, switching only when an account runs out.',
+      poolNotSet: 'No system key imported yet',
+      poolNotSetHint: 'Add the relay address and system key to see which account is in use and the priority order.',
+      poolImport: 'Import system key',
+      poolEdit: 'Change',
+      poolForget: 'Remove',
+      poolAddress: 'Relay address',
+      poolAddressHint: 'For example https://ai.caralin.love; a trailing /v1 is accepted.',
+      poolKey: 'System API key',
+      poolKeyHint: 'Kept in this machine\'s credential store; the page never sees it.',
+      poolKeyKeep: 'Leave blank to keep the current system key',
+      poolReading: 'Reading the call chain…',
+      poolReadFailed: 'Could not read the call chain',
+      poolEmpty: 'The call chain is empty',
+      poolEmptyHint: 'Configure its priority order on the relay.',
+      poolActive: 'In use',
+      poolActiveNone: 'No account in use',
+      poolActiveHint: 'When credits run out the relay switches to the next account and keeps using it.',
+      poolSwitchTo: 'Use',
+      poolOrder: 'Priority',
+      poolMoveUp: 'Move up',
+      poolMoveDown: 'Move down',
+      poolUnregistered: 'Workspace not ready',
+      poolAccountKey: 'Account-level keys still work on their own; the two forms coexist.',
+      poolEditTitle: 'Import a system key',
+      poolEditDescription: 'Add the relay address and system key to view and adjust this call chain.',
+      poolForgetTitle: 'Remove the call-chain connection?',
+      poolForgetDescription: 'This machine forgets the system key; the accounts and allowances on the relay are untouched.',
+      errPoolNetwork: 'Cannot reach the relay',
+      errPoolTimeout: 'The relay timed out',
+      errPoolUnauthorized: 'The system key is not accepted, or the relay has no pool configured',
+      errPoolForbidden: 'The relay refused this request',
+      errPoolNotConfigured: 'The relay has no pool configured',
+      errPoolBadRequest: 'The relay rejected this change',
+      errPoolBadResponse: 'The relay sent an unreadable answer',
+      errPoolHttp: 'The relay returned an error',
+      errPoolUrlRequired: 'Enter the relay address',
+      errPoolUrlInvalid: 'The relay address must be an https origin without a path',
+      errPoolKeyRequired: 'Enter the system key',
+      errPoolKeyInvalid: 'That system key is not in a usable form',
+      errPoolChainRequired: 'The call chain cannot be empty',
+      errPoolAccountRequired: 'Choose an account',
+      errPoolUnknownAccount: 'The relay does not have that account',
     }
 
     const CSS = `
@@ -421,6 +509,129 @@ window.__ModuleLoader__.load({
   .cbcr-modalMask, .cbcr-modal { animation: none; }
   .cbcr-meterFill, .cbcr-disclosure svg { transition: none; }
 }
+.cbcr-pool {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.cbcr-poolHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cbcr-poolTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.cbcr-poolTitles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cbcr-poolIntro {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cbcr-poolActive {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbcr-poolActiveLabel {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cbcr-poolActiveName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.cbcr-poolChain {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cbcr-poolRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.cbcr-poolRow[data-active="true"] {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.cbcr-poolRank {
+  min-width: 20px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cbcr-poolOrg {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.cbcr-poolFlag {
+  flex: none;
+  font-size: 12px;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.cbcr-poolFlag[data-tone="muted"] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cbcr-poolActions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.cbcr-poolFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cbcr-poolNote {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 `
 
     /** Host error codes this page can name; anything else falls back to a generic line. */
@@ -445,6 +656,21 @@ window.__ModuleLoader__.load({
       'org-ambiguous': 'pickOrg',
       'no-credentials': 'errNoCredentials',
       'internal': 'errGeneric',
+      'pool-network': 'errPoolNetwork',
+      'pool-timeout': 'errPoolTimeout',
+      'pool-unauthorized': 'errPoolUnauthorized',
+      'pool-forbidden': 'errPoolForbidden',
+      'pool-not-configured': 'errPoolNotConfigured',
+      'pool-bad-request': 'errPoolBadRequest',
+      'pool-bad-response': 'errPoolBadResponse',
+      'pool-http': 'errPoolHttp',
+      'pool-url-required': 'errPoolUrlRequired',
+      'pool-url-invalid': 'errPoolUrlInvalid',
+      'pool-key-required': 'errPoolKeyRequired',
+      'pool-key-invalid': 'errPoolKeyInvalid',
+      'pool-chain-required': 'errPoolChainRequired',
+      'pool-account-required': 'errPoolAccountRequired',
+      'pool-unknown-account': 'errPoolUnknownAccount',
     }
 
     /** Every failure the Host can report that names a form field. */
@@ -454,6 +680,10 @@ window.__ModuleLoader__.load({
       'org-invalid': 'org',
       'org-missing': 'org',
       'duplicate-org': 'org',
+      'pool-url-required': 'baseUrl',
+      'pool-url-invalid': 'baseUrl',
+      'pool-key-required': 'key',
+      'pool-key-invalid': 'key',
     }
 
     /**
@@ -926,8 +1156,16 @@ window.__ModuleLoader__.load({
       // A read that failed after the page had a list; the cards keep their last
       // reading and this line says the numbers are not current.
       const [banner, setBanner] = React.useState(undefined)
-      // One open dialog at a time: { kind: 'add' } | { kind: 'edit' | 'remove', account }.
+      // One open dialog at a time: { kind: 'add' } | { kind: 'edit' | 'remove', account }
+      // | { kind: 'pool-edit' } | { kind: 'pool-forget' }.
       const [surface, setSurface] = React.useState(undefined)
+
+      // The call chain: its stored coordinates, the live view from the relay, and
+      // the reason a read failed. `view` stays undefined until the first read lands.
+      const [pool, setPool] = React.useState(undefined)
+      const [poolView, setPoolView] = React.useState(undefined)
+      const [poolViewError, setPoolViewError] = React.useState(undefined)
+      const [poolReading, setPoolReading] = React.useState(false)
 
       const [saving, setSaving] = React.useState(false)
       const [formError, setFormError] = React.useState(undefined)
@@ -1000,8 +1238,67 @@ window.__ModuleLoader__.load({
           applyRead(body, undefined)
           setLoaded(true)
         })()
+        // The call chain is a separate subject with its own failure mode, so one
+        // read never blocks the other.
+        void readPool()
         return () => { live = false }
       }, [applyRead])
+
+      /**
+       * Apply one pool response to the page.
+       *
+       * The Host answers `ok:true` even when the relay read failed, carrying
+       * `viewError`; that is deliberate, because the stored coordinates are still
+       * useful to show and fix. So the view is keyed off the shape, not `ok`.
+       */
+      const applyPool = body => {
+        if (body?.pool !== undefined) setPool(body.pool)
+        setPoolView(body?.view)
+        setPoolViewError(body?.viewError)
+      }
+
+      /** Read the pool's live state. Independent of the account cards. */
+      const readPool = async () => {
+        setPoolReading(true)
+        try {
+          const body = await callHost({ op: 'pool', action: 'read' })
+          if (body.ok !== true) {
+            setPoolViewError(body.code ?? body.error ?? 'network')
+            return
+          }
+          applyPool(body)
+        } finally {
+          setPoolReading(false)
+        }
+      }
+
+      /** Run one pool write, then apply whatever the Host sent back. */
+      const writePool = async input => {
+        setSaving(true)
+        setFormError(undefined)
+        try {
+          const body = await callHost({ op: 'pool', ...input })
+          if (body.ok !== true) {
+            setFormError({ code: body.code ?? body.error, field: body.field })
+            if (body.pool !== undefined) setPool(body.pool)
+            if (body.viewError !== undefined) setPoolViewError(body.viewError)
+            return false
+          }
+          applyPool(body)
+          return true
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      /** Move one chain entry to `to`, reordering the rest around it. */
+      const movePool = async (from, to) => {
+        if (poolView === undefined) return
+        const order = poolView.accounts.map(entry => entry.account)
+        if (to < 0 || to >= order.length) return
+        order.splice(to, 0, ...order.splice(from, 1))
+        await writePool({ action: 'order', chain: order })
+      }
 
       /**
        * Open one dialog, clearing whatever the previous one reported.
@@ -1122,6 +1419,20 @@ window.__ModuleLoader__.load({
       }
 
       return page([
+        h(PoolSection, {
+          key: 'pool',
+          pool,
+          view: poolView,
+          viewError: poolViewError,
+          reading: poolReading,
+          busy: saving,
+          t,
+          onImport: opener => open({ kind: 'pool-edit' }, opener),
+          onForget: opener => open({ kind: 'pool-forget' }, opener),
+          onRetry: () => { void readPool() },
+          onSelect: account => { void writePool({ action: 'select', active: account }) },
+          onMove: (from, to) => { void movePool(from, to) },
+        }),
         banner === undefined
           ? null
           : h('div', { className: 'cbcr-banner', key: 'banner', role: 'alert' }, errorText(t, { code: banner })),
@@ -1172,6 +1483,36 @@ window.__ModuleLoader__.load({
               t,
             })
           : null,
+        surface?.kind === 'pool-edit'
+          ? h(PoolForm, {
+              key: 'pool-edit',
+              mode: pool?.hasKey === true ? 'edit' : 'add',
+              pool,
+              busy: saving,
+              error: formError,
+              onSubmit: async payload => {
+                const ok = await writePool({ action: 'save', ...payload })
+                if (ok) close()
+              },
+              onCancel: close,
+              restoreTo: openerRef,
+              t,
+            })
+          : null,
+        surface?.kind === 'pool-forget'
+          ? h(PoolForgetDialog, {
+              key: 'pool-forget',
+              busy: saving,
+              error: formError,
+              onConfirm: async () => {
+                const ok = await writePool({ action: 'forget' })
+                if (ok) close()
+              },
+              onClose: close,
+              restoreTo: openerRef,
+              t,
+            })
+          : null,
         surface?.kind === 'remove'
           ? h(RemoveDialog, {
               key: surface.account.org,
@@ -1186,6 +1527,280 @@ window.__ModuleLoader__.load({
           : null,
         h('span', { className: 'cbcr-sr', key: 'live', 'aria-live': 'polite' }, reading === '*' ? t('reading') : ''),
       ])
+    }
+
+
+    /**
+     * One entry in the call chain.
+     *
+     * The priority number is shown because it is the thing the operator edits; the
+     * "in use" flag is shown as a word rather than only as colour, because which
+     * account is spending right now is the reason this panel exists.
+     */
+    function PoolRow({ entry, position, total, busy, t, onSelect, onMove }) {
+      const canMoveUp = position > 0
+      const canMoveDown = position < total - 1
+      return h('li', { className: 'cbcr-poolRow', 'data-active': entry.active ? 'true' : 'false' },
+        h('span', {
+          className: 'cbcr-poolRank',
+          title: t('poolOrder'),
+          'aria-label': `${t('poolOrder')} ${entry.priority}`,
+        }, String(entry.priority)),
+        h('span', { className: 'cbcr-poolOrg', title: entry.org || entry.account },
+          entry.org === '' ? entry.account : entry.org),
+        entry.registered
+          ? null
+          : h('span', { className: 'cbcr-poolFlag', 'data-tone': 'muted' }, t('poolUnregistered')),
+        entry.active
+          ? h('span', { className: 'cbcr-poolFlag' }, t('poolActive'))
+          : h('button', {
+              type: 'button',
+              className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+              disabled: busy,
+              onClick: () => onSelect(entry.account),
+            }, t('poolSwitchTo')),
+        div('cbcr-poolActions', null,
+          h('button', {
+            type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+            disabled: busy || !canMoveUp,
+            title: t('poolMoveUp'),
+            'aria-label': t('poolMoveUp'),
+            onClick: () => onMove(position, position - 1),
+          }, '↑'),
+          h('button', {
+            type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+            disabled: busy || !canMoveDown,
+            title: t('poolMoveDown'),
+            'aria-label': t('poolMoveDown'),
+            onClick: () => onMove(position, position + 1),
+          }, '↓'),
+        ),
+      )
+    }
+
+    /**
+     * The call-chain panel: which account is spending, in what order, and the two
+     * edits an operator needs (`select` and reorder).
+     *
+     * States, in the order they are decided: unconfigured -> an invitation; loading
+     * -> one line; read failure -> the reason plus a retry; configured -> the chain.
+     */
+    function PoolSection({
+      pool, view, viewError, reading, busy, t,
+      onImport, onForget, onRetry, onSelect, onMove,
+    }) {
+      const configured = pool?.configured === true
+      let body
+      if (!configured) {
+        body = div('cbcr-empty', null,
+          div('cbcr-emptyTitle', null, t('poolNotSet')),
+          div('cbcr-emptyHint', null, t('poolNotSetHint')),
+          div('cbcr-emptyAction', null,
+            h('button', {
+              type: 'button', className: 'cbcr-btn cbcr-btnPrimary',
+              disabled: busy, onClick: event => onImport(event.currentTarget),
+            }, t('poolImport')),
+          ),
+        )
+      } else if (reading) {
+        body = h('p', { className: 'cbcr-poolIntro', role: 'status' }, t('poolReading'))
+      } else if (viewError !== undefined) {
+        body = div('cbcr-empty', null,
+          div('cbcr-emptyTitle', null, t('poolReadFailed')),
+          div('cbcr-emptyHint', null, errorText(t, { code: viewError })),
+          div('cbcr-emptyAction', null,
+            h('button', {
+              type: 'button', className: 'cbcr-btn', disabled: busy,
+              onClick: event => onRetry(event.currentTarget),
+            }, t('retry')),
+            h('button', {
+              type: 'button', className: 'cbcr-btn cbcr-btnGhost', disabled: busy,
+              onClick: event => onImport(event.currentTarget),
+            }, t('poolEdit')),
+          ),
+        )
+      } else if (view === undefined || view.accounts.length === 0) {
+        body = div('cbcr-empty', null,
+          div('cbcr-emptyTitle', null, t('poolEmpty')),
+          div('cbcr-emptyHint', null, t('poolEmptyHint')),
+        )
+      } else {
+        const active = view.accounts.find(entry => entry.active)
+        body = [
+          div('cbcr-poolActive', { key: 'active' },
+            h('span', { className: 'cbcr-poolActiveLabel' }, t('poolActive')),
+            active === undefined
+              ? h('span', { className: 'cbcr-poolActiveName', 'data-tone': 'muted' }, t('poolActiveNone'))
+              : h('span', { className: 'cbcr-poolActiveName' },
+                  active.org === '' ? active.account : active.org),
+          ),
+          h('ul', { className: 'cbcr-poolChain', key: 'chain' },
+            view.accounts.map((entry, position) => h(PoolRow, {
+              key: entry.account,
+              entry,
+              position,
+              total: view.accounts.length,
+              busy,
+              t,
+              onSelect: onSelect,
+              onMove: onMove,
+            })),
+          ),
+        ]
+      }
+
+      return div('cbcr-pool', { 'data-pool': configured ? 'configured' : 'unconfigured' },
+        div('cbcr-poolHead', null,
+          div('cbcr-poolTitles', null,
+            h('span', { className: 'cbcr-poolTitle' }, t('poolTitle')),
+            h('span', { className: 'cbcr-poolIntro' }, t('poolIntro')),
+          ),
+          configured
+            ? div('cbcr-poolActions', null,
+                h('button', {
+                  type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+                  disabled: busy || reading, onClick: event => onImport(event.currentTarget),
+                }, t('poolEdit')),
+                h('button', {
+                  type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost cbcr-btnRemove',
+                  disabled: busy, onClick: event => onForget(event.currentTarget),
+                }, t('poolForget')),
+              )
+            : null,
+        ),
+        body,
+        configured
+          ? div('cbcr-poolFoot', null,
+              h('span', { className: 'cbcr-poolNote' }, t('poolActiveHint')),
+              h('span', { className: 'cbcr-poolNote' }, t('poolAccountKey')),
+            )
+          : null,
+      )
+    }
+
+    /**
+     * The import/edit dialog: the relay origin and the system key.
+     *
+     * The key field is a password input and is never pre-filled: the page does not
+     * receive the stored key, so "leave blank to keep it" is the only truthful
+     * affordance for an edit.
+     */
+    function PoolForm({ mode, pool, busy, error, onSubmit, onCancel, restoreTo, t }) {
+      const editing = mode === 'edit'
+      const [baseUrl, setBaseUrl] = React.useState(editing ? (pool?.baseUrl ?? '') : '')
+      const [key, setKey] = React.useState('')
+      const [advanced, setAdvanced] = React.useState(editing && (pool?.hasKey ?? false))
+      const [localError, setLocalError] = React.useState(undefined)
+      const formId = `${NS}-pool-form`
+      const shown = error ?? localError
+      // An edit that keeps the key changes the origin only; without an origin there
+      // is nothing to save at all.
+      const changed = baseUrl !== (pool?.baseUrl ?? '') || key.length > 0
+      const submit = event => {
+        event.preventDefault()
+        if (baseUrl.trim().length === 0) {
+          setLocalError({ code: 'pool-url-required', field: 'baseUrl' })
+          return
+        }
+        if (!editing && key.trim().length === 0) {
+          setLocalError({ code: 'pool-key-required', field: 'key' })
+          return
+        }
+        setLocalError(undefined)
+        onSubmit({ baseUrl: baseUrl.trim(), key: key.trim() })
+      }
+      const field = (name, label, hint, inputProps) => {
+        const message = shown?.field === name ? errorText(t, shown) : undefined
+        const hintId = `${NS}-pool-hint-${name}`
+        const errorId = `${NS}-pool-error-${name}`
+        return h('div', { className: 'cbcr-field' },
+          h('label', { className: 'cbcr-fieldLabel', htmlFor: `${NS}-pool-${name}` }, label),
+          h('input', {
+            ...inputProps,
+            id: `${NS}-pool-${name}`,
+            className: 'cbcr-input',
+            disabled: busy,
+            'aria-invalid': message === undefined ? undefined : 'true',
+            'aria-describedby': message === undefined ? hintId : errorId,
+          }),
+          message === undefined
+            ? h('p', { className: 'cbcr-hint', id: hintId }, hint)
+            : h('p', { className: 'cbcr-fieldError', id: errorId }, message),
+        )
+      }
+      return h(Modal, {
+        title: t('poolEditTitle'),
+        description: t('poolEditDescription'),
+        onClose: onCancel,
+        busy,
+        restoreTo,
+        t,
+        footer: [
+          h('button', {
+            key: 'cancel', type: 'button', className: 'cbcr-btn',
+            disabled: busy, onClick: onCancel,
+          }, t('cancel')),
+          h('button', {
+            key: 'save', type: 'submit', form: formId,
+            className: 'cbcr-btn cbcr-btnPrimary',
+            disabled: busy || !changed,
+          }, t(busy ? 'saving' : 'save')),
+        ],
+      },
+        h('form', { id: formId, className: 'cbcr-form', onSubmit: submit, noValidate: true },
+          field('baseUrl', t('poolAddress'), t('poolAddressHint'), {
+            type: 'url',
+            autoComplete: 'url',
+            spellCheck: false,
+            placeholder: 'https://ai.example.com',
+            value: baseUrl,
+            onChange: event => { setBaseUrl(event.target.value); setLocalError(undefined) },
+          }),
+          advanced
+            ? field('key', t('poolKey'), editing && (pool?.hasKey ?? false) ? t('poolKeyKeep') : t('poolKeyHint'), {
+                type: 'password',
+                autoComplete: 'off',
+                spellCheck: false,
+                value: key,
+                onChange: event => { setKey(event.target.value); setLocalError(undefined) },
+              })
+            : div('cbcr-field', null,
+                h('button', {
+                  type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+                  'aria-expanded': 'false',
+                  disabled: busy,
+                  onClick: () => setAdvanced(true),
+                }, t('poolKey')),
+              ),
+        ),
+        shown === undefined || shown.field !== undefined
+          ? null
+          : h('p', { className: 'cbcr-formError', role: 'alert' }, errorText(t, shown)),
+      )
+    }
+
+    /**
+     * Confirmation before forgetting the system key.
+     */
+    function PoolForgetDialog({ busy, error, onConfirm, onClose, restoreTo, t }) {
+      return h(Modal, {
+        title: t('poolForgetTitle'),
+        description: t('poolForgetDescription'),
+        onClose,
+        busy,
+        restoreTo,
+        t,
+        footer: [
+          h('button', {
+            key: 'cancel', type: 'button', className: 'cbcr-btn',
+            'data-modal-autofocus': true, disabled: busy, onClick: onClose,
+          }, t('cancel')),
+          h('button', {
+            key: 'remove', type: 'button', className: 'cbcr-btn cbcr-btnDanger',
+            disabled: busy, onClick: onConfirm,
+          }, t(busy ? 'saving' : 'poolForget')),
+        ],
+      }, error === undefined ? undefined : h('p', { className: 'cbcr-formError', role: 'alert' }, errorText(t, error)))
     }
 
     /**

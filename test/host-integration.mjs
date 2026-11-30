@@ -449,6 +449,92 @@ try {
     step('a single-account read returns one result and the whole list', single.body.results[0].org)
   }
 
+  // 12. The call-chain record: separate from the account document, encrypted the
+  //     same way, and never exposing the system key to the page.
+  const poolEmpty = await call({ op: 'pool', action: 'read' })
+  if (poolEmpty.body.ok !== true) throw new Error(`pool read failed: ${JSON.stringify(poolEmpty.body)}`)
+  if (poolEmpty.body.configured !== false) {
+    throw new Error('a fresh sandbox reported a configured pool')
+  }
+  step('an unconfigured pool reads as not configured', 'configured=false')
+
+  const scanned = JSON.stringify(poolEmpty.body)
+  if (scanned.includes('"key"')) throw new Error('the pool read exposed a key field')
+  step('the pool read carries no key, only hasKey', 'no key field')
+
+  // Saving an unusable origin is refused with a field, and writes nothing.
+  const badPool = await call({ op: 'pool', action: 'save', baseUrl: 'http://evil.example', key: 'sk-harness-key-123' })
+  if (badPool.body.ok !== false || badPool.body.field !== 'baseUrl') {
+    throw new Error(`a plaintext origin was not refused: ${JSON.stringify(badPool.body)}`)
+  }
+  step('a plaintext relay origin is refused', badPool.body.error)
+
+  const missingKey = await call({ op: 'pool', action: 'save', baseUrl: 'https://ai.example.com', key: '' })
+  if (missingKey.body.ok !== false || missingKey.body.field !== 'key') {
+    throw new Error(`a keyless pool was not refused: ${JSON.stringify(missingKey.body)}`)
+  }
+  step('a pool without a key is refused', missingKey.body.error)
+
+  // A valid document round-trips, with the key stored but never returned.
+  const saved = await call({
+    op: 'pool', action: 'save', baseUrl: 'https://ai.example.com/v1', key: 'sk-harness-system-key-123456',
+  })
+  if (saved.body.ok !== true) throw new Error(`pool save failed: ${JSON.stringify(saved.body)}`)
+  if (saved.body.pool.baseUrl !== 'https://ai.example.com') {
+    throw new Error(`the pool origin was not normalized: ${saved.body.pool.baseUrl}`)
+  }
+  if (saved.body.pool.hasKey !== true) throw new Error('the saved pool does not report a key')
+  step('a pool save normalizes the origin and stores the key', saved.body.pool.baseUrl)
+
+  const stored = credentials.read()
+  const poolRecord = stored.records['dsh-cbn-credits/pool']
+  if (poolRecord === undefined) throw new Error('the pool record was not written')
+  if (poolRecord.payload.key !== 'sk-harness-system-key-123456') {
+    throw new Error('the pool record did not keep the key')
+  }
+  const accountRecord = stored.records['dsh-cbn-credits/accounts']
+  if (accountRecord === undefined) throw new Error('the pool write destroyed the account record')
+  step('the pool lives in its own record and leaves accounts intact', 'dsh-cbn-credits/pool')
+
+  // The paginated read must still never carry the stored key to the browser.
+  const reread = await call({ op: 'pool', action: 'read' })
+  if (JSON.stringify(reread.body).includes('sk-harness-system-key-123456')) {
+    throw new Error('a pool read echoed the stored key')
+  }
+  step('a pool read never echoes the stored key', 'redacted')
+
+  // Editing the chain without live coordinates is refused rather than inventing one.
+  const selectBeforeSave = await call({ op: 'pool', action: 'select', active: 'primary' })
+  if (selectBeforeSave.body.ok === true) {
+    throw new Error('a select against an unreachable relay claimed success')
+  }
+  step('a select against an unreachable relay is reported as a failure', selectBeforeSave.body.error)
+
+  // Forgetting the pool clears both coordinates and keeps the accounts.
+  const forgot = await call({ op: 'pool', action: 'forget' })
+  if (forgot.body.ok !== true || forgot.body.configured !== false) {
+    throw new Error(`pool forget failed: ${JSON.stringify(forgot.body)}`)
+  }
+  const afterForget = credentials.read()
+  if (afterForget.records['dsh-cbn-credits/pool'].payload.key !== '') {
+    throw new Error('forget did not clear the stored key')
+  }
+  if (afterForget.records['dsh-cbn-credits/accounts'] === undefined) {
+    throw new Error('forget removed the account record')
+  }
+  step('forgetting the pool clears the key and keeps accounts', 'configured=false')
+
+  // A mutating pool action must not be reachable over GET: one image tag must not
+  // be able to forget the key. A GET carries its input in the query string, which
+  // is exactly how the page is instructed not to express a write.
+  const poolGet = makeExchange({ op: 'pool', action: 'forget' }, 'GET')
+  poolGet.request.url = '/__dsh-cbn-credits/api?op=pool&action=forget'
+  await route.handler(poolGet.request, poolGet.response)
+  if (poolGet.response.status !== 405) {
+    throw new Error(`a mutating pool GET returned ${poolGet.response.status}`)
+  }
+  step('a mutating pool GET is refused', String(poolGet.response.status))
+
   report.warnings = warnings
   if (args.json) console.log(JSON.stringify(report, null, 2))
   else console.log(`harness ok: ${report.steps.length} steps, ${warnings.length} warnings`)

@@ -1,12 +1,12 @@
 # dsh-cbn-credits profile patch layer.
 #
-# One entry mounts the Host half (the account store and the same-origin quota
-# route). The browser half is picked up by dsh-client-modules through the
-# package's own `dsh.client` declaration, exactly like the shipped ui-*
-# packages.
+# One entry mounts the Host half: the account store, the relay-pool record and
+# the same-origin route the page calls. The browser half is picked up by
+# dsh-client-modules through the package's own `dsh.client` declaration, exactly
+# like the shipped ui-* packages.
 #
-# The CNB tokens live in the Harness credential store, never here: this file is
-# world-readable and lands in the profile directory.
+# The CNB tokens and the relay's system key live in the Harness credential store,
+# never here: this file is world-readable and lands in the profile directory.
 #
 # Override only what you need. A profile row naming the same id REPLACES this
 # entry's config wholesale — the loader assigns the field rather than merging.
@@ -20,3 +20,6 @@
         # CNB API origin. Leave empty for the public platform; a self-hosted
         # CNB instance names its own origin here.
         base: ''
+        # The relay address is not configured here: it is per-machine state that
+        # the page collects, because it belongs beside the system key it is used
+        # with rather than in a world-readable profile file.
