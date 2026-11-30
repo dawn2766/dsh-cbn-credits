@@ -25,7 +25,7 @@ CBN 的 AI 积分、开发核时、CI 核时按组织各自计量，平台页面
 在 DSH 的 **设置 → 插件 → 添加插件** 中填入仓库地址：
 
 ```text
-https://github.com/<你的 GitHub 用户名>/dsh-cbn-credits
+https://github.com/dawn2766/dsh-cbn-credits
 ```
 
 安装后，插件列表出现 `dsh-cbn-credits`，设置面板左侧导航多出 **CBN 额度**。
