@@ -52,7 +52,7 @@ const hostStub = (options = {}) => async body => {
       return { ok: true, pool, configured: pool.configured === true, view: options.view, viewError: options.viewError }
     }
     if (action === 'save' || action === 'forget') {
-      return { ok: true, pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true }, view: VIEW }
+      return { ok: true, pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true }, view: VIEW }
     }
     if (action === 'select' || action === 'order') {
       return { ok: true, pool, configured: true, view: VIEW }
@@ -94,7 +94,7 @@ test('an unconfigured pool invites the operator to import a key', async () => {
 
 test('a configured pool reports which organization is spending right now', async () => {
   const { tree } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   const panel = panelOf(tree)
@@ -110,7 +110,7 @@ test('a configured pool reports which organization is spending right now', async
 
 test('a member without a workspace is called out instead of hidden', async () => {
   const { tree } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   assert.ok(textOf(panelOf(tree)).includes('工作区未就绪'))
@@ -118,7 +118,7 @@ test('a member without a workspace is called out instead of hidden', async () =>
 
 test('a failed pool read says why and offers a retry', async () => {
   const { tree, rerender, calls } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     viewError: 'pool-unauthorized',
   }))
   const panel = panelOf(tree)
@@ -132,7 +132,7 @@ test('a failed pool read says why and offers a retry', async () => {
 
 test('the active account offers no switch button; the others do', async () => {
   const { tree } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   const panel = panelOf(tree)
@@ -145,7 +145,7 @@ test('the active account offers no switch button; the others do', async () => {
 
 test('switching the active account posts the selected account', async () => {
   const { tree, rerender, calls } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   const switches = elementsOf(panelOf(tree)).filter(element => element.type === 'button' && textOf(element).join('') === '改用')
@@ -158,7 +158,7 @@ test('switching the active account posts the selected account', async () => {
 
 test('moving an entry down posts the reordered chain', async () => {
   const { tree, rerender, calls } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   const panel = panelOf(tree)
@@ -174,7 +174,7 @@ test('moving an entry down posts the reordered chain', async () => {
 
 test('the first entry cannot move up and the last cannot move down', async () => {
   const { tree } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   const panel = panelOf(tree)
@@ -202,14 +202,14 @@ test('importing a key needs an address before it can save', async () => {
   // the whole point, so the form must not post a key-less pool.
   const inputs = elementsOf(dialog).filter(element => element.props?.className === 'cbcr-input')
   assert.ok(inputs.length >= 1, 'the address field rendered')
-  type(inputs[0], 'https://ai.caralin.love')
+  type(inputs[0], 'https://relay.example.com')
   await rerender()
   assert.equal(calls.filter(body => body.op === 'pool' && body.action === 'save').length, 0)
 })
 
 test('the key field is a password input and is never pre-filled', async () => {
   const { tree, rerender } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   press(button(panelOf(tree), '修改接入'))
@@ -219,12 +219,44 @@ test('the key field is a password input and is never pre-filled', async () => {
   for (const field of passwords) {
     assert.equal(field.props.value, '', 'the stored key is never put in the page')
   }
-  assert.ok(textOf(dialog).includes('留空则保留当前的系统级 API Key'))
+  assert.ok(textOf(dialog).join('').includes('留空则保留当前的系统级 API Key'))
+})
+
+test('importing shows the address and the key at once, both required', async () => {
+  // A required field hidden behind a disclosure reads as optional; a first-time
+  // import needs both, so both are visible and both say they are required.
+  const { tree, rerender } = await mountPage()
+  press(button(panelOf(tree), '导入系统级 Key'))
+  const dialog = byRole(await rerender(), 'dialog')
+  const inputs = elementsOf(dialog).filter(element => element.props?.className === 'cbcr-input')
+  assert.equal(inputs.length, 2, 'both fields render without a click')
+  const password = inputs.find(element => element.props.type === 'password')
+  assert.ok(password, 'the second field is the key')
+  assert.equal(inputs[0].props.required, true)
+  assert.equal(password.props.required, true)
+  // No disclosure toggle is needed or offered.
+  assert.equal(elementsOf(dialog).filter(element => element.props?.['aria-expanded'] !== undefined).length, 0)
+})
+
+test('an empty key is refused on submit rather than posting a key-less pool', async () => {
+  const { tree, rerender, calls } = await mountPage()
+  press(button(panelOf(tree), '导入系统级 Key'))
+  let dialog = byRole(await rerender(), 'dialog')
+  const inputs = elementsOf(dialog).filter(element => element.props?.className === 'cbcr-input')
+  type(inputs[0], 'https://relay.example.com')
+  await rerender()
+  dialog = byRole(await rerender(), 'dialog')
+  const form = elementsOf(dialog).find(element => element.type === 'form')
+  form.props.onSubmit({ preventDefault() {} })
+  await rerender()
+  dialog = byRole(await rerender(), 'dialog')
+  assert.ok(textOf(dialog).join('').includes('请填写系统级 API Key'))
+  assert.equal(calls.filter(body => body.op === 'pool' && body.action === 'save').length, 0)
 })
 
 test('removing the pool connection asks first and focuses Cancel', async () => {
   const { tree, rerender, calls } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   press(button(panelOf(tree), '移除接入'))
@@ -240,7 +272,7 @@ test('removing the pool connection asks first and focuses Cancel', async () => {
 
 test('confirming removal forgets the key and closes', async () => {
   const { tree, rerender, calls } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   press(button(panelOf(tree), '移除接入'))
@@ -256,7 +288,7 @@ test('the panel never puts a credential into rendered text', async () => {
   // never sends one, and this is the guard that keeps it that way.
   const secret = 'sk-' + 'a1b2c3d4'.repeat(8)
   const { tree } = await mountPage(hostStub({
-    pool: { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true },
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   assert.ok(!textOf(tree).includes(secret))

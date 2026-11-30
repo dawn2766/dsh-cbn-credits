@@ -329,22 +329,22 @@ test('readPool keeps only a safe origin and a string key', () => {
     readPool({ kind: 'grant', payload: { baseUrl: 'https://u:p@a.example', key: 'sk-x' } }),
     { baseUrl: '', key: 'sk-x' })
   assert.deepEqual(
-    readPool({ kind: 'grant', payload: { baseUrl: 'https://ai.caralin.love', key: 'sk-x', extra: 1 } }),
-    { baseUrl: 'https://ai.caralin.love', key: 'sk-x' })
+    readPool({ kind: 'grant', payload: { baseUrl: 'https://relay.example.com', key: 'sk-x', extra: 1 } }),
+    { baseUrl: 'https://relay.example.com', key: 'sk-x' })
 })
 
 test('normalizePool reduces a pasted API root to the relay origin', () => {
   // A relay serves /pool/state beside /v1, so both spellings must mean one pool.
-  for (const input of ['https://ai.caralin.love', 'https://ai.caralin.love/', 'https://ai.caralin.love/v1',
-    'https://ai.caralin.love/v1/']) {
+  for (const input of ['https://relay.example.com', 'https://relay.example.com/', 'https://relay.example.com/v1',
+    'https://relay.example.com/v1/']) {
     const document = normalizePool({ baseUrl: input, key: 'sk-abc12345' })
-    assert.equal(document.baseUrl, 'https://ai.caralin.love')
+    assert.equal(document.baseUrl, 'https://relay.example.com')
     assert.equal(document.key, 'sk-abc12345')
   }
 })
 
 test('normalizePool refuses an address it would have to guess about', () => {
-  for (const baseUrl of ['', '   ', 'ai.caralin.love', 'ftp://a.example', 'http://a.example',
+  for (const baseUrl of ['', '   ', 'relay.example.com', 'ftp://a.example', 'http://a.example',
     'https://a.example/deeper/path', 'https://a.example?x=1']) {
     assert.throws(() => normalizePool({ baseUrl, key: 'sk-abc12345' }), /base-url/, baseUrl)
   }
@@ -364,7 +364,7 @@ test('isConfigured needs both coordinates', () => {
 })
 
 test('PoolStore.publicState never carries the key', () => {
-  const state = PoolStore.publicState({ baseUrl: 'https://ai.caralin.love', key: 'sk-secret-value' })
-  assert.deepEqual(state, { baseUrl: 'https://ai.caralin.love', hasKey: true, configured: true })
+  const state = PoolStore.publicState({ baseUrl: 'https://relay.example.com', key: 'sk-secret-value' })
+  assert.deepEqual(state, { baseUrl: 'https://relay.example.com', hasKey: true, configured: true })
   assert.ok(!JSON.stringify(state).includes('sk-secret-value'))
 })

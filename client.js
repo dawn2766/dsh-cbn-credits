@@ -103,10 +103,10 @@ window.__ModuleLoader__.load({
       poolEdit: '修改接入',
       poolForget: '移除接入',
       poolAddress: '中转地址',
-      poolAddressHint: '例如 https://ai.caralin.love；末尾的 /v1 可写可不写。',
+      poolAddressHint: '中转服务的 https 地址，末尾的 /v1 可写可不写。',
       poolKey: '系统级 API Key',
-      poolKeyHint: '它只保存在本机凭据库，页面看不到它。',
-      poolKeyKeep: '留空则保留当前的系统级 API Key',
+      poolKeyHint: '只保存在本机凭据库，保存后页面不再显示它。',
+      poolKeyKeep: '留空则保留当前的系统级 API Key。',
       poolReading: '正在读取调用链路…',
       poolReadFailed: '读取调用链路失败',
       poolEmpty: '调用链路是空的',
@@ -121,6 +121,7 @@ window.__ModuleLoader__.load({
       poolUnregistered: '工作区未就绪',
       poolAccountKey: '账号级 Key 仍可单独使用，两者并存。',
       poolEditTitle: '导入系统级 API Key',
+      poolEditExistingTitle: '修改调用链路接入',
       poolEditDescription: '填写中转地址与系统级 API Key，用来查看并调整这条调用链路。',
       poolForgetTitle: '移除调用链路接入？',
       poolForgetDescription: '本机会忘记这个系统级 API Key；中转端的账号与额度不受影响。',
@@ -231,6 +232,7 @@ window.__ModuleLoader__.load({
       poolUnregistered: 'Workspace not ready',
       poolAccountKey: 'Account-level keys still work on their own; the two forms coexist.',
       poolEditTitle: 'Import a system key',
+      poolEditExistingTitle: 'Change the call-chain connection',
       poolEditDescription: 'Add the relay address and system key to view and adjust this call chain.',
       poolForgetTitle: 'Remove the call-chain connection?',
       poolForgetDescription: 'This machine forgets the system key; the accounts and allowances on the relay are untouched.',
@@ -440,6 +442,9 @@ window.__ModuleLoader__.load({
 .cbcr-form { display: flex; flex-direction: column; gap: 14px; }
 .cbcr-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cbcr-fieldLabel { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-primary); }
+/* The required marker sits inside the label so it reads as part of the name and
+   never as another control. */
+.cbcr-fieldRequired { margin-left: 2px; color: var(--dsw-alias-state-error-primary); }
 .cbcr-input {
   box-sizing: border-box;
   width: 100%;
@@ -1681,20 +1686,24 @@ window.__ModuleLoader__.load({
     /**
      * The import/edit dialog: the relay origin and the system key.
      *
-     * The key field is a password input and is never pre-filled: the page does not
-     * receive the stored key, so "leave blank to keep it" is the only truthful
-     * affordance for an edit.
+     * Both fields are required for a first import and both are shown at once —
+     * a required field hidden behind a click reads as optional and is the one
+     * thing a first-time operator skips. On an edit the key field is honestly
+     * optional: the page never receives the stored key, so blank means "keep it",
+     * which the field says in its own hint.
+     *
+     * The key input is a password field and is never pre-filled.
      */
     function PoolForm({ mode, pool, busy, error, onSubmit, onCancel, restoreTo, t }) {
       const editing = mode === 'edit'
+      const keepKey = editing && (pool?.hasKey ?? false)
       const [baseUrl, setBaseUrl] = React.useState(editing ? (pool?.baseUrl ?? '') : '')
       const [key, setKey] = React.useState('')
-      const [advanced, setAdvanced] = React.useState(editing && (pool?.hasKey ?? false))
       const [localError, setLocalError] = React.useState(undefined)
       const formId = `${NS}-pool-form`
       const shown = error ?? localError
-      // An edit that keeps the key changes the origin only; without an origin there
-      // is nothing to save at all.
+      // An edit that keeps the key changes the origin only; without either change
+      // there is nothing to save.
       const changed = baseUrl !== (pool?.baseUrl ?? '') || key.length > 0
       const submit = event => {
         event.preventDefault()
@@ -1702,24 +1711,29 @@ window.__ModuleLoader__.load({
           setLocalError({ code: 'pool-url-required', field: 'baseUrl' })
           return
         }
-        if (!editing && key.trim().length === 0) {
+        // A key is only optional when one is already stored and left untouched.
+        if (!keepKey && key.trim().length === 0) {
           setLocalError({ code: 'pool-key-required', field: 'key' })
           return
         }
         setLocalError(undefined)
         onSubmit({ baseUrl: baseUrl.trim(), key: key.trim() })
       }
-      const field = (name, label, hint, inputProps) => {
+      const field = (name, label, required, hint, inputProps) => {
         const message = shown?.field === name ? errorText(t, shown) : undefined
         const hintId = `${NS}-pool-hint-${name}`
         const errorId = `${NS}-pool-error-${name}`
         return h('div', { className: 'cbcr-field' },
-          h('label', { className: 'cbcr-fieldLabel', htmlFor: `${NS}-pool-${name}` }, label),
+          h('label', { className: 'cbcr-fieldLabel', htmlFor: `${NS}-pool-${name}` },
+            label,
+            required ? h('span', { className: 'cbcr-fieldRequired', 'aria-hidden': 'true' }, '*') : null,
+          ),
           h('input', {
             ...inputProps,
             id: `${NS}-pool-${name}`,
             className: 'cbcr-input',
             disabled: busy,
+            required,
             'aria-invalid': message === undefined ? undefined : 'true',
             'aria-describedby': message === undefined ? hintId : errorId,
           }),
@@ -1729,7 +1743,7 @@ window.__ModuleLoader__.load({
         )
       }
       return h(Modal, {
-        title: t('poolEditTitle'),
+        title: t(editing ? 'poolEditExistingTitle' : 'poolEditTitle'),
         description: t('poolEditDescription'),
         onClose: onCancel,
         busy,
@@ -1748,30 +1762,22 @@ window.__ModuleLoader__.load({
         ],
       },
         h('form', { id: formId, className: 'cbcr-form', onSubmit: submit, noValidate: true },
-          field('baseUrl', t('poolAddress'), t('poolAddressHint'), {
+          field('baseUrl', t('poolAddress'), true, t('poolAddressHint'), {
             type: 'url',
             autoComplete: 'url',
             spellCheck: false,
-            placeholder: 'https://ai.example.com',
+            'data-modal-autofocus': true,
+            placeholder: 'https://relay.example.com',
             value: baseUrl,
             onChange: event => { setBaseUrl(event.target.value); setLocalError(undefined) },
           }),
-          advanced
-            ? field('key', t('poolKey'), editing && (pool?.hasKey ?? false) ? t('poolKeyKeep') : t('poolKeyHint'), {
-                type: 'password',
-                autoComplete: 'off',
-                spellCheck: false,
-                value: key,
-                onChange: event => { setKey(event.target.value); setLocalError(undefined) },
-              })
-            : div('cbcr-field', null,
-                h('button', {
-                  type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
-                  'aria-expanded': 'false',
-                  disabled: busy,
-                  onClick: () => setAdvanced(true),
-                }, t('poolKey')),
-              ),
+          field('key', t('poolKey'), !keepKey, keepKey ? t('poolKeyKeep') : t('poolKeyHint'), {
+            type: 'password',
+            autoComplete: 'off',
+            spellCheck: false,
+            value: key,
+            onChange: event => { setKey(event.target.value); setLocalError(undefined) },
+          }),
         ),
         shown === undefined || shown.field !== undefined
           ? null
