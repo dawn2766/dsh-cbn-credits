@@ -1591,6 +1591,7 @@ window.__ModuleLoader__.load({
      */
     function PoolRow({
       entry, position, total, busy, dragging, mark, t, onSelect, onMove, onDragStart, onDragMove, onDragEnd,
+      onDragCancel,
     }) {
       const onKeyDown = event => {
         const to = event.key === 'ArrowUp' ? position - 1
@@ -1616,7 +1617,8 @@ window.__ModuleLoader__.load({
           onPointerDown: event => onDragStart(position, event),
           onPointerMove: onDragMove,
           onPointerUp: onDragEnd,
-          onPointerCancel: onDragEnd,
+          onPointerCancel: onDragCancel,
+          onLostPointerCapture: onDragCancel,
         }, h(GripIcon)),
         h('span', { className: 'cbcr-poolRank', 'aria-hidden': 'true' }, String(position + 1)),
         h('span', { className: 'cbcr-poolOrg', title: entry.org || entry.account },
@@ -1704,6 +1706,10 @@ window.__ModuleLoader__.load({
         if (current === undefined || current.from === current.to) return
         onMove(current.from, current.to)
       }
+      // A cancelled pointer (a dropped touch, the window losing the gesture)
+      // means the operator abandoned the drag: clear it without writing an order
+      // they never released.
+      const onDragCancel = () => setDrag(undefined)
 
       return h('ul', { className: 'cbcr-poolChain', ref: listRef, 'aria-label': t('poolOrder') },
         accounts.map((entry, position) => h(PoolRow, {
@@ -1720,6 +1726,7 @@ window.__ModuleLoader__.load({
           onDragStart,
           onDragMove,
           onDragEnd,
+          onDragCancel,
         })),
       )
     }

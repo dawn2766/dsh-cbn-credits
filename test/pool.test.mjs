@@ -217,6 +217,25 @@ test('a drag that never crosses a midpoint changes nothing', async () => {
   assert.equal(calls.filter(body => body.op === 'pool' && body.action === 'order').length, 0)
 })
 
+test('a cancelled drag writes no order', async () => {
+  // A dropped touch or a lost pointer capture abandons the gesture; posting the
+  // half-made order would reorder the chain the operator never released.
+  const { rerender, calls } = await mountPage(hostStub({
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
+    view: VIEW,
+  }))
+  const state = measuredPanel(await rerender())
+  gripAt(state.panel, 0).props.onPointerDown({
+    button: 0, pointerId: 1, preventDefault() {}, currentTarget: { setPointerCapture() {} },
+  })
+  const moved = measuredPanel(await rerender())
+  gripAt(moved.panel, 0).props.onPointerMove({ clientY: 60 })
+  const before = measuredPanel(await rerender())
+  gripAt(before.panel, 0).props.onPointerCancel({})
+  await rerender()
+  assert.equal(calls.filter(body => body.op === 'pool' && body.action === 'order').length, 0)
+})
+
 test('the keyboard moves a focused grip and refuses to leave the list', async () => {
   const { tree, rerender, calls } = await mountPage(hostStub({
     pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
