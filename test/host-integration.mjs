@@ -230,6 +230,17 @@ try {
   writeFileSync(sandbox, readFileSync(args.credentials, 'utf8'), 'utf8')
 
   const credentials = new FileCredentials(sandbox)
+  // The pool steps below start from "no call chain configured" and then write
+  // one. A live credential document may already hold a pool, so the sandbox
+  // drops that one record first: the other records (the accounts, which every
+  // step reads) are copied through untouched.
+  {
+    const document = credentials.read()
+    if (document.records !== undefined && document.records['dsh-cbn-credits/pool'] !== undefined) {
+      delete document.records['dsh-cbn-credits/pool']
+      credentials.write(document)
+    }
+  }
   const { context, services, warnings } = makeContext(credentials)
   services.webServer = makeWebServer()
   // The route fails closed without the composition's Host/Origin fence, so the

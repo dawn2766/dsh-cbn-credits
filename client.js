@@ -214,7 +214,7 @@ window.__ModuleLoader__.load({
       poolEdit: 'Change',
       poolForget: 'Remove',
       poolAddress: 'Relay address',
-      poolAddressHint: 'For example https://ai.caralin.love; a trailing /v1 is accepted.',
+      poolAddressHint: 'The https address of the relay; a trailing /v1 is optional.',
       poolKey: 'System API key',
       poolKeyHint: 'Kept in this machine\'s credential store; the page never sees it.',
       poolKeyKeep: 'Leave blank to keep the current system key',
