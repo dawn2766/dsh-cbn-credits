@@ -96,7 +96,6 @@ window.__ModuleLoader__.load({
       errTooLarge: '提交的内容过大',
       errGeneric: '操作失败，请重试',
       poolTitle: 'CBN 调用链路',
-      poolIntro: '一个系统级 API Key，按优先级依次消耗多个账号的 AI 积分；额度见底才切换。',
       poolNotSet: '还没有导入系统级 API Key',
       poolNotSetHint: '填写中转地址与系统级 API Key 后，这里会显示当前在用的账号与优先级。',
       poolImport: '导入系统级 Key',
@@ -113,13 +112,11 @@ window.__ModuleLoader__.load({
       poolEmptyHint: '在中转端为这个系统级 Key 配置优先级顺序。',
       poolActive: '当前在用',
       poolActiveNone: '没有在用的账号',
-      poolActiveHint: '额度见底时，中转会自动切到下一个账号，并一直使用它。',
       poolSwitchTo: '改用',
       poolOrder: '优先级',
-      poolMoveUp: '上移',
-      poolMoveDown: '下移',
-      poolUnregistered: '工作区未就绪',
-      poolAccountKey: '账号级 Key 仍可单独使用，两者并存。',
+      poolGrip: '拖动排序，或按 ↑ ↓ 调整',
+      poolGripFor: '拖动排序「{org}」，或用 ↑ ↓ 键调整',
+      poolUnregistered: '未就绪',
       poolEditTitle: '导入系统级 API Key',
       poolEditExistingTitle: '修改调用链路接入',
       poolEditDescription: '填写中转地址与系统级 API Key，用来查看并调整这条调用链路。',
@@ -207,7 +204,6 @@ window.__ModuleLoader__.load({
       errTooLarge: 'The submitted data is too large',
       errGeneric: 'The operation did not complete. Please try again.',
       poolTitle: 'CBN call chain',
-      poolIntro: 'One system key spends several accounts\' AI credits in priority order, switching only when an account runs out.',
       poolNotSet: 'No system key imported yet',
       poolNotSetHint: 'Add the relay address and system key to see which account is in use and the priority order.',
       poolImport: 'Import system key',
@@ -224,13 +220,11 @@ window.__ModuleLoader__.load({
       poolEmptyHint: 'Configure its priority order on the relay.',
       poolActive: 'In use',
       poolActiveNone: 'No account in use',
-      poolActiveHint: 'When credits run out the relay switches to the next account and keeps using it.',
       poolSwitchTo: 'Use',
       poolOrder: 'Priority',
-      poolMoveUp: 'Move up',
-      poolMoveDown: 'Move down',
-      poolUnregistered: 'Workspace not ready',
-      poolAccountKey: 'Account-level keys still work on their own; the two forms coexist.',
+      poolGrip: 'Drag to reorder, or press ArrowUp / ArrowDown',
+      poolGripFor: 'Reorder {org} by dragging, or with ArrowUp / ArrowDown',
+      poolUnregistered: 'Not ready',
       poolEditTitle: 'Import a system key',
       poolEditExistingTitle: 'Change the call-chain connection',
       poolEditDescription: 'Add the relay address and system key to view and adjust this call chain.',
@@ -517,8 +511,8 @@ window.__ModuleLoader__.load({
 .cbcr-pool {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 8px;
+  padding: 12px 14px;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-alias-settings-card-fill);
@@ -526,9 +520,17 @@ window.__ModuleLoader__.load({
 
 .cbcr-poolHead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+}
+
+.cbcr-poolTitles {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .cbcr-poolTitle {
@@ -537,24 +539,11 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-primary);
 }
 
-.cbcr-poolTitles {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.cbcr-poolIntro {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .cbcr-poolActive {
-  display: flex;
+  display: inline-flex;
   align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
 
 .cbcr-poolActiveLabel {
@@ -563,15 +552,20 @@ window.__ModuleLoader__.load({
 }
 
 .cbcr-poolActiveName {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--dsw-alias-state-success-primary);
+}
+
+.cbcr-poolActiveName[data-tone="muted"] {
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .cbcr-poolChain {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -580,19 +574,63 @@ window.__ModuleLoader__.load({
 .cbcr-poolRow {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px 0 4px;
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2);
+  transition: box-shadow 120ms ease, opacity 120ms ease;
 }
 
 .cbcr-poolRow[data-active="true"] {
   background: var(--dsw-alias-interactive-bg-active);
 }
 
+.cbcr-poolRow[data-dragging="true"] {
+  opacity: 0.45;
+}
+
+.cbcr-poolRow[data-mark="before"] {
+  box-shadow: inset 0 2px 0 0 var(--dsw-alias-label-primary);
+}
+
+.cbcr-poolRow[data-mark="after"] {
+  box-shadow: inset 0 -2px 0 0 var(--dsw-alias-label-primary);
+}
+
+.cbcr-poolGrip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: none;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.cbcr-poolGrip:hover {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.cbcr-poolGrip:active {
+  cursor: grabbing;
+}
+
+.cbcr-poolGrip:focus-visible {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: 1px;
+}
+
 .cbcr-poolRank {
-  min-width: 20px;
-  font-size: 12px;
+  flex: none;
+  min-width: 11px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary);
 }
@@ -609,32 +647,29 @@ window.__ModuleLoader__.load({
 
 .cbcr-poolFlag {
   flex: none;
-  font-size: 12px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cbcr-poolFlag[data-tone="active"] {
   color: var(--dsw-alias-state-success-primary);
 }
 
-.cbcr-poolFlag[data-tone="muted"] {
+.cbcr-poolStatus {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
 
 .cbcr-poolActions {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   flex: none;
 }
 
-.cbcr-poolFoot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.cbcr-poolNote {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+.cbcr-poolActions[data-place="head"] {
+  gap: 6px;
 }
 
 `
@@ -1535,51 +1570,157 @@ window.__ModuleLoader__.load({
     }
 
 
+    /** The grip a row is dragged by: six dots, read as a handle by its label. */
+    function GripIcon() {
+      return h('svg', {
+        viewBox: '0 0 10 16', width: 10, height: 16, fill: 'currentColor',
+        'aria-hidden': true, focusable: false, style: { display: 'block' },
+      },
+        [1, 5, 9].map(x => [3, 8, 13].map(y =>
+          h('circle', { key: `${x}-${y}`, cx: x, cy: y, r: 1.15 }))),
+      )
+    }
+
     /**
      * One entry in the call chain.
      *
-     * The priority number is shown because it is the thing the operator edits; the
-     * "in use" flag is shown as a word rather than only as colour, because which
-     * account is spending right now is the reason this panel exists.
+     * The row is the priority: its position in the list is the order, so no
+     * separate rank editing control exists. The grip reorders it by pointer and,
+     * from the keyboard, by ArrowUp/ArrowDown — a drag-only control would be
+     * unusable without a mouse.
      */
-    function PoolRow({ entry, position, total, busy, t, onSelect, onMove }) {
-      const canMoveUp = position > 0
-      const canMoveDown = position < total - 1
-      return h('li', { className: 'cbcr-poolRow', 'data-active': entry.active ? 'true' : 'false' },
-        h('span', {
-          className: 'cbcr-poolRank',
-          title: t('poolOrder'),
-          'aria-label': `${t('poolOrder')} ${entry.priority}`,
-        }, String(entry.priority)),
+    function PoolRow({
+      entry, position, total, busy, dragging, mark, t, onSelect, onMove, onDragStart, onDragMove, onDragEnd,
+    }) {
+      const onKeyDown = event => {
+        const to = event.key === 'ArrowUp' ? position - 1
+          : event.key === 'ArrowDown' ? position + 1
+            : undefined
+        if (to === undefined || to < 0 || to >= total || busy) return
+        event.preventDefault()
+        onMove(position, to)
+      }
+      return h('li', {
+        className: 'cbcr-poolRow',
+        'data-active': entry.active ? 'true' : 'false',
+        'data-dragging': dragging ? 'true' : 'false',
+        'data-mark': mark,
+      },
+        h('button', {
+          type: 'button',
+          className: 'cbcr-poolGrip',
+          disabled: busy,
+          title: t('poolGrip'),
+          'aria-label': t('poolGripFor').replace('{org}', entry.org === '' ? entry.account : entry.org),
+          onKeyDown,
+          onPointerDown: event => onDragStart(position, event),
+          onPointerMove: onDragMove,
+          onPointerUp: onDragEnd,
+          onPointerCancel: onDragEnd,
+        }, h(GripIcon)),
+        h('span', { className: 'cbcr-poolRank', 'aria-hidden': 'true' }, String(position + 1)),
         h('span', { className: 'cbcr-poolOrg', title: entry.org || entry.account },
           entry.org === '' ? entry.account : entry.org),
+        entry.active
+          ? h('span', { className: 'cbcr-poolFlag', 'data-tone': 'active' }, t('poolActive'))
+          : null,
         entry.registered
           ? null
-          : h('span', { className: 'cbcr-poolFlag', 'data-tone': 'muted' }, t('poolUnregistered')),
+          : h('span', { className: 'cbcr-poolFlag' }, t('poolUnregistered')),
         entry.active
-          ? h('span', { className: 'cbcr-poolFlag' }, t('poolActive'))
+          ? null
           : h('button', {
               type: 'button',
               className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
               disabled: busy,
               onClick: () => onSelect(entry.account),
             }, t('poolSwitchTo')),
-        div('cbcr-poolActions', null,
-          h('button', {
-            type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
-            disabled: busy || !canMoveUp,
-            title: t('poolMoveUp'),
-            'aria-label': t('poolMoveUp'),
-            onClick: () => onMove(position, position - 1),
-          }, '↑'),
-          h('button', {
-            type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
-            disabled: busy || !canMoveDown,
-            title: t('poolMoveDown'),
-            'aria-label': t('poolMoveDown'),
-            onClick: () => onMove(position, position + 1),
-          }, '↓'),
-        ),
+      )
+    }
+
+    /**
+     * The chain as an ordered list that can be reordered in place.
+     *
+     * Dragging is pointer-based rather than HTML5 drag-and-drop: the rows live
+     * inside the shell's own scroll container, where a native drag image and
+     * `dragenter` semantics add nothing the lines below do not give. The drop
+     * index counts the *other* rows whose midpoint the pointer passed, which is
+     * both what the highlight promises and the index the move expects — the
+     * dragged row is taken out before it is put back.
+     */
+    function PoolChain({ accounts, busy, t, onSelect, onMove }) {
+      const listRef = React.useRef(null)
+      // The drag state is read from the ref inside the pointer handlers (which
+      // can fire twice before React re-renders) and mirrored to state only so
+      // the rows can show the drag.
+      const dragRef = React.useRef(undefined)
+      const [drag, setDragState] = React.useState(undefined)
+      const setDrag = next => {
+        dragRef.current = next
+        setDragState(next)
+      }
+
+      /** Where the dragged row would land, counting the rows it passed. */
+      const dropIndexAt = (clientY, from) => {
+        const list = listRef.current
+        if (list === null || list.children.length === 0) return undefined
+        let passed = 0
+        for (let index = 0; index < list.children.length; index += 1) {
+          if (index === from) continue
+          const box = list.children[index].getBoundingClientRect()
+          if (clientY > box.top + box.height / 2) passed += 1
+        }
+        return passed
+      }
+      /**
+       * Which row's edge to mark while dragging.
+       *
+       * The list is reordered only on release, so the landing slot is named by
+       * the row the dragged entry will sit beside: just after the row it passed
+       * on the way down, or just before the row it passed on the way up. Both
+       * spellings are always valid, so the end of the list needs no special case.
+       */
+      const dropMark = (from, to) => {
+        if (drag === undefined || from === to) return undefined
+        return { row: to, edge: from < to ? 'after' : 'before' }
+      }
+      const mark = drag === undefined ? undefined : dropMark(drag.from, drag.to)
+      const onDragStart = (position, event) => {
+        if (busy || event.button !== 0) return
+        event.preventDefault()
+        event.currentTarget.setPointerCapture?.(event.pointerId)
+        setDrag({ from: position, to: position })
+      }
+      const onDragMove = event => {
+        const current = dragRef.current
+        if (current === undefined) return
+        const to = dropIndexAt(event.clientY, current.from)
+        if (to === undefined || to === current.to) return
+        setDrag({ from: current.from, to })
+      }
+      const onDragEnd = () => {
+        const current = dragRef.current
+        setDrag(undefined)
+        if (current === undefined || current.from === current.to) return
+        onMove(current.from, current.to)
+      }
+
+      return h('ul', { className: 'cbcr-poolChain', ref: listRef, 'aria-label': t('poolOrder') },
+        accounts.map((entry, position) => h(PoolRow, {
+          key: entry.account,
+          entry,
+          position,
+          total: accounts.length,
+          busy,
+          dragging: drag !== undefined && drag.from === position,
+          mark: mark !== undefined && mark.row === position ? mark.edge : undefined,
+          t,
+          onSelect,
+          onMove,
+          onDragStart,
+          onDragMove,
+          onDragEnd,
+        })),
       )
     }
 
@@ -1589,13 +1730,15 @@ window.__ModuleLoader__.load({
      *
      * States, in the order they are decided: unconfigured -> an invitation; loading
      * -> one line; read failure -> the reason plus a retry; configured -> the chain.
+     * The in-use account is part of the header line, so the panel needs no
+     * separate block for it.
      */
     function PoolSection({
       pool, view, viewError, reading, busy, t,
       onImport, onForget, onRetry, onSelect, onMove,
     }) {
       const configured = pool?.configured === true
-      let body
+      let body = null
       if (!configured) {
         body = div('cbcr-empty', null,
           div('cbcr-emptyTitle', null, t('poolNotSet')),
@@ -1608,7 +1751,7 @@ window.__ModuleLoader__.load({
           ),
         )
       } else if (reading) {
-        body = h('p', { className: 'cbcr-poolIntro', role: 'status' }, t('poolReading'))
+        body = h('p', { className: 'cbcr-poolStatus', role: 'status' }, t('poolReading'))
       } else if (viewError !== undefined) {
         body = div('cbcr-empty', null,
           div('cbcr-emptyTitle', null, t('poolReadFailed')),
@@ -1629,39 +1772,25 @@ window.__ModuleLoader__.load({
           div('cbcr-emptyTitle', null, t('poolEmpty')),
           div('cbcr-emptyHint', null, t('poolEmptyHint')),
         )
-      } else {
-        const active = view.accounts.find(entry => entry.active)
-        body = [
-          div('cbcr-poolActive', { key: 'active' },
-            h('span', { className: 'cbcr-poolActiveLabel' }, t('poolActive')),
-            active === undefined
-              ? h('span', { className: 'cbcr-poolActiveName', 'data-tone': 'muted' }, t('poolActiveNone'))
-              : h('span', { className: 'cbcr-poolActiveName' },
-                  active.org === '' ? active.account : active.org),
-          ),
-          h('ul', { className: 'cbcr-poolChain', key: 'chain' },
-            view.accounts.map((entry, position) => h(PoolRow, {
-              key: entry.account,
-              entry,
-              position,
-              total: view.accounts.length,
-              busy,
-              t,
-              onSelect: onSelect,
-              onMove: onMove,
-            })),
-          ),
-        ]
       }
 
+      const active = configured && view !== undefined ? view.accounts.find(entry => entry.active) : undefined
       return div('cbcr-pool', { 'data-pool': configured ? 'configured' : 'unconfigured' },
         div('cbcr-poolHead', null,
           div('cbcr-poolTitles', null,
             h('span', { className: 'cbcr-poolTitle' }, t('poolTitle')),
-            h('span', { className: 'cbcr-poolIntro' }, t('poolIntro')),
+            configured
+              ? div('cbcr-poolActive', null,
+                  h('span', { className: 'cbcr-poolActiveLabel' }, t('poolActive')),
+                  active === undefined
+                    ? h('span', { className: 'cbcr-poolActiveName', 'data-tone': 'muted' }, t('poolActiveNone'))
+                    : h('span', { className: 'cbcr-poolActiveName' },
+                        active.org === '' ? active.account : active.org),
+                )
+              : null,
           ),
           configured
-            ? div('cbcr-poolActions', null,
+            ? div('cbcr-poolActions', { 'data-place': 'head' },
                 h('button', {
                   type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
                   disabled: busy || reading, onClick: event => onImport(event.currentTarget),
@@ -1673,13 +1802,9 @@ window.__ModuleLoader__.load({
               )
             : null,
         ),
-        body,
-        configured
-          ? div('cbcr-poolFoot', null,
-              h('span', { className: 'cbcr-poolNote' }, t('poolActiveHint')),
-              h('span', { className: 'cbcr-poolNote' }, t('poolAccountKey')),
-            )
-          : null,
+        configured && body === null
+          ? h(PoolChain, { accounts: view.accounts, busy, t, onSelect, onMove })
+          : body,
       )
     }
 

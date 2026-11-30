@@ -345,14 +345,18 @@ try {
   }
 
   {
+    // The account to attempt to remove is one the store actually holds, so the
+    // assertion is "the GET changed nothing" rather than "this name is absent".
+    // That keeps the harness runnable against any credential document.
+    const victim = first.body.accounts[0].org
     const { request, response } = makeExchange({ op: 'read' }, 'GET')
-    request.url = '/__dsh-cbn-credits/api?op=remove&org=Dawn2766'
+    request.url = `/__dsh-cbn-credits/api?op=remove&org=${victim}`
     await route.handler(request, response)
     if (response.status !== 405) {
       throw new Error(`a mutating GET answered ${response.status}`)
     }
     const after = await call({ op: 'read' })
-    if (!after.body.accounts.some(account => account.org === 'Dawn2766')) {
+    if (!after.body.accounts.some(account => account.org === victim)) {
       throw new Error('a GET removed an account')
     }
     step('a mutating GET is refused and changes nothing', response.status)

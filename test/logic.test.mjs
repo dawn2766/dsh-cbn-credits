@@ -38,8 +38,8 @@ const VOLUME = {
 }
 
 test('normalize folds milli-credits and seconds into human units', () => {
-  const snapshot = normalize('Dawn2766', QUOTA, VOLUME)
-  assert.equal(snapshot.org, 'Dawn2766')
+  const snapshot = normalize('ExampleOrg', QUOTA, VOLUME)
+  assert.equal(snapshot.org, 'ExampleOrg')
   // 7166000 milli = 7166 credits; 5546550 milli = 5546.55 credits.
   assert.equal(snapshot.credits.total, 7166)
   assert.equal(snapshot.credits.used, 5546.55)
@@ -74,7 +74,7 @@ test('in-flight credits never leak into used or remaining', () => {
   // CNB keeps unsettled charges in `freeze_credit_in_milli` until they settle:
   // they are neither used nor available, so the three numbers must stay
   // disjoint or the page would double-count them.
-  const snapshot = normalize('Jarlic12', { credit_in_milli: { total: 7166000 } }, {
+  const snapshot = normalize('SecondOrg', { credit_in_milli: { total: 7166000 } }, {
     credit_in_milli: 0, freeze_credit_in_milli: 245520,
   })
   assert.equal(snapshot.credits.used, 0)
@@ -107,10 +107,10 @@ function stubFetch(bodies, options = {}) {
 
 test('fetchQuota reads both endpoints concurrently and normalizes', async () => {
   const stub = stubFetch({ quota: QUOTA, volume: VOLUME })
-  const snapshot = await fetchQuota({ org: 'Dawn2766', token: 'tok', fetchImpl: stub })
+  const snapshot = await fetchQuota({ org: 'ExampleOrg', token: 'tok', fetchImpl: stub })
   assert.equal(snapshot.credits.used, 5546.55)
   assert.equal(stub.calls.length, 2)
-  assert.ok(stub.calls[0].startsWith(`${CNB_API_BASE}/Dawn2766/-/charge/`))
+  assert.ok(stub.calls[0].startsWith(`${CNB_API_BASE}/ExampleOrg/-/charge/`))
 })
 
 test('fetchQuota reports an empty org or token as its own code', async () => {
@@ -154,14 +154,14 @@ test('fetchQuota rejects a non-object payload as a bad body', async () => {
 
 test('validateAccount accepts a well-formed create', () => {
   const account = validateAccount(
-    { org: 'Dawn2766', token: 'test-token-not-a-secret' },
+    { org: 'ExampleOrg', token: 'test-token-not-a-secret' },
     { requireToken: true },
   )
-  assert.deepEqual(account, { org: 'Dawn2766', token: 'test-token-not-a-secret' })
+  assert.deepEqual(account, { org: 'ExampleOrg', token: 'test-token-not-a-secret' })
 })
 
 test('validateAccount names the field and code it refused', () => {
-  const base = { org: 'Dawn2766', token: 'tokentokentoken' }
+  const base = { org: 'ExampleOrg', token: 'tokentokentoken' }
   /** @param {Record<string, unknown>} input - override. */
   const check = (input, code, field) => assert.throws(
     () => validateAccount({ ...base, ...input }, { requireToken: true }),
@@ -182,14 +182,14 @@ test('a token alone is enough to create an account', () => {
 })
 
 test('validateAccount lets an edit keep the stored token', () => {
-  const account = validateAccount({ org: 'Dawn2766', token: '' }, { requireToken: false })
+  const account = validateAccount({ org: 'ExampleOrg', token: '' }, { requireToken: false })
   assert.equal(account.token, '')
 })
 
 test('sameOrg compares organization slugs without regard to case', () => {
-  assert.equal(sameOrg('Dawn2766', 'dawn2766'), true)
-  assert.equal(sameOrg('Dawn2766', 'Dawn2766'), true)
-  assert.equal(sameOrg('Dawn2766', 'Jarlic12'), false)
+  assert.equal(sameOrg('ExampleOrg', 'ExampleOrg'), true)
+  assert.equal(sameOrg('ExampleOrg', 'ExampleOrg'), true)
+  assert.equal(sameOrg('ExampleOrg', 'SecondOrg'), false)
   assert.equal(sameOrg('', ''), false)
   assert.equal(sameOrg(undefined, 'x'), false)
 })
@@ -199,13 +199,13 @@ test('discoverOrgs reads the orgs a token can see', async () => {
     assert.ok(String(url).endsWith('/user/groups'))
     return new Response(JSON.stringify([
       { name: 'Zeta', path: 'Zeta' },
-      { name: 'Dawn2766', path: 'Dawn2766' },
-      { name: 'Dawn2766', path: 'Dawn2766' },
+      { name: 'ExampleOrg', path: 'ExampleOrg' },
+      { name: 'ExampleOrg', path: 'ExampleOrg' },
       null,
     ]), { status: 200 })
   }
   const groups = await discoverOrgs({ token: 'tok', fetchImpl: stub })
-  assert.deepEqual(groups.map(g => g.path), ['Dawn2766', 'Zeta'])
+  assert.deepEqual(groups.map(g => g.path), ['ExampleOrg', 'Zeta'])
 })
 
 test('discoverOrgs reports a rejected token as forbidden', async () => {
@@ -226,45 +226,45 @@ test('discoverOrgs reports a non-list payload as a bad body', async () => {
 
 test('publicAccount carries only the organization and whether a token exists', () => {
   const view = publicAccount(
-    { org: 'Dawn2766', token: 'secret-secret-secret' },
+    { org: 'ExampleOrg', token: 'secret-secret-secret' },
     { hasToken: true },
   )
-  assert.deepEqual(view, { org: 'Dawn2766', hasToken: true })
+  assert.deepEqual(view, { org: 'ExampleOrg', hasToken: true })
   assert.equal(JSON.stringify(view).includes('secret'), false)
 })
 
 test('readAccountList drops malformed and duplicate organizations', () => {
   const accounts = readAccountList([
     { org: 'Zeta', token: 'zeta-token' },
-    { org: 'Dawn2766', token: 'first' },
+    { org: 'ExampleOrg', token: 'first' },
     // The same account retyped in another case is still one account, and the
     // first entry's token is the one that survives.
-    { org: 'dawn2766', token: 'second' },
+    { org: 'ExampleOrg', token: 'second' },
     { org: 'has space', token: 'x' },
     { org: '', token: 'x' },
     { org: 'BareOrg' },
     null,
     'nope',
-    { org: 'Jarlic12', token: 'jarlic-token' },
+    { org: 'SecondOrg', token: 'jarlic-token' },
   ])
   assert.deepEqual(accounts, [
     { org: 'BareOrg', token: '' },
-    { org: 'Dawn2766', token: 'first' },
-    { org: 'Jarlic12', token: 'jarlic-token' },
+    { org: 'ExampleOrg', token: 'first' },
+    { org: 'SecondOrg', token: 'jarlic-token' },
     { org: 'Zeta', token: 'zeta-token' },
   ])
 })
 
 test('sortAccounts orders by organization, case-insensitively', () => {
   const input = [
-    { org: 'Jarlic12' },
-    { org: 'Dawn2766' },
+    { org: 'SecondOrg' },
+    { org: 'ExampleOrg' },
     { org: 'zeta' },
     { org: 'Zeta' },
   ]
-  assert.deepEqual(sortAccounts(input).map(a => a.org), ['Dawn2766', 'Jarlic12', 'Zeta', 'zeta'])
+  assert.deepEqual(sortAccounts(input).map(a => a.org), ['ExampleOrg', 'SecondOrg', 'Zeta', 'zeta'])
   // Non-mutating.
-  assert.equal(input[0].org, 'Jarlic12')
+  assert.equal(input[0].org, 'SecondOrg')
 })
 
 test('readDocument tolerates a missing, malformed, or api-key record', () => {
@@ -280,14 +280,14 @@ test('readDocument keeps tokens attached to their own account', () => {
     payload: {
       base: 'https://api.cnb.cool',
       accounts: [
-        { org: 'Jarlic12', token: 'bbb' },
-        { org: 'Dawn2766', token: 'aaa' },
+        { org: 'SecondOrg', token: 'bbb' },
+        { org: 'ExampleOrg', token: 'aaa' },
         { org: 'bad org', token: 'ccc' },
       ],
     },
   })
   assert.equal(document.base, 'https://api.cnb.cool')
-  assert.deepEqual(document.accounts.map(a => [a.org, a.token]), [['Dawn2766', 'aaa'], ['Jarlic12', 'bbb']])
+  assert.deepEqual(document.accounts.map(a => [a.org, a.token]), [['ExampleOrg', 'aaa'], ['SecondOrg', 'bbb']])
 })
 
 test('readDocument keeps only the fields the model defines', () => {
@@ -296,11 +296,11 @@ test('readDocument keeps only the fields the model defines', () => {
     payload: {
       base: '',
       accounts: [
-        { org: 'Dawn2766', token: 'aaa', label: 'primary', note: 'Dawn2766/cnb2dsh' },
+        { org: 'ExampleOrg', token: 'aaa', label: 'primary', note: 'ExampleOrg/cnb2dsh' },
       ],
     },
   })
-  assert.deepEqual(document.accounts, [{ org: 'Dawn2766', token: 'aaa' }])
+  assert.deepEqual(document.accounts, [{ org: 'ExampleOrg', token: 'aaa' }])
 })
 
 /* ------------------------------------------------------------- pool storage */

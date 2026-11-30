@@ -54,7 +54,7 @@ export const text = value => (typeof value === 'string' ? value.trim() : '')
 /**
  * Whether two organization slugs name the same account. CNB slugs are written
  * in mixed case in paths but never differ only by case, so an edit that retypes
- * `Dawn2766` as `dawn2766` must not create a second row.
+ * `ExampleOrg` as `exampleorg` must not create a second row.
  * @param {unknown} a - one slug.
  * @param {unknown} b - the other slug.
  * @returns {boolean} whether they are the same account; `false` unless both name one.
@@ -107,7 +107,7 @@ export function publicAccount(account, state) {
 /**
  * Order accounts by organization, the account's identity.
  *
- * Comparison is case-insensitive so `Dawn2766` and `dawn2766` do not sort
+ * Comparison is case-insensitive so `ExampleOrg` and `exampleorg` do not sort
  * apart; the stored list holds each organization once, so the exact-string
  * tie-break only makes the order independent of insertion order.
  * @param {Array<{ org: string }>} accounts - stored accounts.

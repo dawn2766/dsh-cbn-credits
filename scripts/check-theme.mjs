@@ -13,11 +13,31 @@
  * @module dsh-cbn-credits/scripts/check-theme
  */
 
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
-const DEFAULT_ROOT = 'D:/Program Files/DeepSeek Harness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-client-ui-theme/src/styles'
-const root = process.env.DSH_THEME_ROOT ?? DEFAULT_ROOT
+/**
+ * The theme package's stylesheets, when this machine can read them.
+ *
+ * The installation differs per platform and per install path, so the check tries
+ * the running installation's own anchor first (`DSH_INSTALL_DIR`, which Desktop
+ * sets) and only then the explicit override and the historical default.
+ * @returns {string | undefined} the stylesheet directory, when readable.
+ */
+function themeRoot() {
+  const candidates = [
+    process.env.DSH_THEME_ROOT,
+    process.env.DSH_INSTALL_DIR === undefined
+      ? undefined
+      // `DSH_INSTALL_DIR` is the CLI package, whose siblings are the other
+      // `@deepseek-ai` packages.
+      : resolve(process.env.DSH_INSTALL_DIR, '..', 'dsh-client-ui-theme', 'src', 'styles'),
+    'D:/Program Files/DeepSeek Harness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-client-ui-theme/src/styles',
+  ]
+  return candidates.find(candidate => candidate !== undefined && existsSync(candidate))
+}
+
+const root = themeRoot()
 
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
@@ -29,8 +49,11 @@ for (const match of source.matchAll(/var\((--dsw-[A-Za-z0-9-]+)/g)) wanted.add(m
 const withFallback = new Set()
 for (const match of source.matchAll(/var\((--dsw-[A-Za-z0-9-]+),\s*[^)]+\)/g)) withFallback.add(match[1])
 
-if (!existsSync(root)) {
-  console.log(`theme check skipped: ${root} is not readable here`)
+if (root === undefined) {
+  // Desktop keeps its packages inside `app.asar`, which a plain `node` cannot
+  // read. Point DSH_THEME_ROOT at an unpacked theme package to run this check;
+  // skipping is honest, silently passing would not be.
+  console.log('theme check skipped: no readable theme package (set DSH_THEME_ROOT)')
   process.exit(0)
 }
 

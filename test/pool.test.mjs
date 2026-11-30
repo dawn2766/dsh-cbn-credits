@@ -11,12 +11,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { loadBundle, textOf, button, byRole, elementsOf, press, type } from './harness-view.mjs'
+import { loadBundle, textOf, button, byRole, elementsOf, find, press, type } from './harness-view.mjs'
 
-const ACCOUNTS = [{ org: 'Dawn2766', hasToken: true }]
+const ACCOUNTS = [{ org: 'ExampleOrg', hasToken: true }]
 
 const SNAPSHOT = {
-  org: 'Dawn2766',
+  org: 'ExampleOrg',
   credits: { used: 10, total: 100, remaining: 90, freeze: 0, percent: 10 },
   dev: { used: 0, total: 1600, remaining: 1600 },
   ci: { used: 0, total: 160 },
@@ -26,9 +26,9 @@ const SNAPSHOT = {
 const VIEW = {
   active: 'whale',
   accounts: [
-    { account: 'primary', org: 'Dawn2766', priority: 1, active: false, registered: true },
-    { account: 'whale', org: 'Whale2766', priority: 2, active: true, registered: true },
-    { account: 'ghw', org: 'Jarlic12', priority: 3, active: false, registered: false },
+    { account: 'primary', org: 'ExampleOrg', priority: 1, active: false, registered: true },
+    { account: 'whale', org: 'ThirdOrg', priority: 2, active: true, registered: true },
+    { account: 'ghw', org: 'SecondOrg', priority: 3, active: false, registered: false },
   ],
 }
 
@@ -41,7 +41,7 @@ const hostStub = (options = {}) => async body => {
   if (body.op === 'read') {
     return {
       ok: true, readAt: Date.UTC(2026, 10, 29, 8, 0, 0),
-      accounts: ACCOUNTS, results: [{ org: 'Dawn2766', ok: true, snapshot: SNAPSHOT }],
+      accounts: ACCOUNTS, results: [{ org: 'ExampleOrg', ok: true, snapshot: SNAPSHOT }],
     }
   }
   if (body.op === 'pool') {
@@ -101,9 +101,9 @@ test('a configured pool reports which organization is spending right now', async
   assert.equal(panel.props['data-pool'], 'configured')
   const text = textOf(panel)
   assert.ok(text.includes('当前在用'), 'the in-use label is present')
-  assert.ok(text.includes('Whale2766'), 'the active organization is named')
+  assert.ok(text.includes('ThirdOrg'), 'the active organization is named')
   // Every member is listed in priority order.
-  for (const org of ['Dawn2766', 'Whale2766', 'Jarlic12']) {
+  for (const org of ['ExampleOrg', 'ThirdOrg', 'SecondOrg']) {
     assert.ok(text.includes(org), `${org} is listed`)
   }
 })
@@ -113,7 +113,7 @@ test('a member without a workspace is called out instead of hidden', async () =>
     pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
-  assert.ok(textOf(panelOf(tree)).includes('工作区未就绪'))
+  assert.ok(textOf(panelOf(tree)).includes('未就绪'))
 })
 
 test('a failed pool read says why and offers a retry', async () => {
@@ -156,34 +156,172 @@ test('switching the active account posts the selected account', async () => {
   assert.equal(select.active, 'primary')
 })
 
-test('moving an entry down posts the reordered chain', async () => {
+/**
+ * The grip of one chain row, addressed by the row's position.
+ * @param {Record<string, any>} panel - the call-chain panel.
+ * @param {number} position - zero-based row index.
+ * @returns {Record<string, any> | undefined} the grip button.
+ */
+const gripAt = (panel, position) => {
+  const rows = elementsOf(panel).filter(element => element.props?.className === 'cbcr-poolRow')
+  return elementsOf(rows[position]).find(element => element.type === 'button'
+    && element.props?.className === 'cbcr-poolGrip')
+}
+
+test('dragging a grip down reorders the chain and posts the new order', async () => {
   const { tree, rerender, calls } = await mountPage(hostStub({
     pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   const panel = panelOf(tree)
-  const down = elementsOf(panel).filter(element => element.props?.['aria-label'] === '下移')
-  assert.ok(down.length > 0, 'move-down buttons render')
-  press(down[0])
+  // The panel decides the drop index from row geometry, which this harness does
+  // not lay out. Supplying the measurements is the honest way to exercise a drag
+  // without a browser: three 30-tall rows at y=0/40/80, so the row midpoints the
+  // panel compares against are 15 / 55 / 95.
+  const list = find(panel, element => element.props?.className === 'cbcr-poolChain')
+  list.props.ref.current = {
+    children: [0, 40, 80].map(top => ({ getBoundingClientRect: () => ({ top, height: 30 }) })),
+  }
+  const grip = gripAt(panel, 0)
+  assert.ok(grip, 'the first row has a grip')
+  grip.props.onPointerDown({
+    button: 0, pointerId: 1, preventDefault() {}, currentTarget: { setPointerCapture() {} },
+  })
+  // Past the second row's midpoint (55) but short of the third's (95): the drop
+  // index is 1, so the first entry lands in the middle.
+  grip.props.onPointerMove({ clientY: 60 })
+  grip.props.onPointerUp({})
   await rerender()
   const order = calls.find(body => body.op === 'pool' && body.action === 'order')
-  assert.ok(order, 'an order call was made')
-  // Moving primary (index 0) down yields whale, primary, ghw.
   assert.deepEqual(order.chain, ['whale', 'primary', 'ghw'])
 })
 
-test('the first entry cannot move up and the last cannot move down', async () => {
+test('a drag that never crosses a midpoint changes nothing', async () => {
+  const { tree, rerender, calls } = await mountPage(hostStub({
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
+    view: VIEW,
+  }))
+  const panel = panelOf(tree)
+  const list = find(panel, element => element.props?.className === 'cbcr-poolChain')
+  list.props.ref.current = {
+    children: [0, 40, 80].map(top => ({ getBoundingClientRect: () => ({ top, height: 30 }) })),
+  }
+  const grip = gripAt(panel, 1)
+  grip.props.onPointerDown({
+    button: 0, pointerId: 1, preventDefault() {}, currentTarget: { setPointerCapture() {} },
+  })
+  // Still inside the second row's own band: the drop index stays 1.
+  grip.props.onPointerMove({ clientY: 70 })
+  grip.props.onPointerUp({})
+  await rerender()
+  assert.equal(calls.filter(body => body.op === 'pool' && body.action === 'order').length, 0)
+})
+
+test('the keyboard moves a focused grip and refuses to leave the list', async () => {
+  const { tree, rerender, calls } = await mountPage(hostStub({
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
+    view: VIEW,
+  }))
+  const panel = panelOf(tree)
+  const first = gripAt(panel, 0)
+  // The first row cannot move up: ArrowUp is a no-op, not a wrapped move.
+  first.props.onKeyDown({ key: 'ArrowUp', preventDefault() {} })
+  await rerender()
+  assert.equal(calls.filter(body => body.op === 'pool' && body.action === 'order').length, 0)
+  const again = gripAt(panelOf(await rerender()), 0)
+  again.props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+  await rerender()
+  const order = calls.find(body => body.op === 'pool' && body.action === 'order')
+  assert.deepEqual(order.chain, ['whale', 'primary', 'ghw'])
+})
+
+/**
+ * Render the page and return its call-chain panel with the list measured.
+ *
+ * The harness does not lay out, so a drag needs the row geometry supplied. Three
+ * rows 30 tall at y=0/40/80 give the midpoints (15 / 55 / 95) the panel compares
+ * a pointer against; this is a stand-in for the browser, not a simulation of it.
+ * @param {Record<string, any>} tree - a rendered tree.
+ * @returns {{panel: Record<string, any>, marked: Array<string | undefined>}} the panel and its marks.
+ */
+function measuredPanel(tree) {
+  const list = find(tree, element => element.props?.className === 'cbcr-poolChain')
+  if (list !== undefined) {
+    list.props.ref.current = {
+      children: [0, 40, 80].map(top => ({ getBoundingClientRect: () => ({ top, height: 30 }) })),
+    }
+  }
+  const panel = elementsOf(tree).find(element => element.props['data-pool'] !== undefined)
+  const marked = elementsOf(panel)
+    .filter(element => element.props?.className === 'cbcr-poolRow')
+    .map(element => element.props['data-mark'])
+  return { panel, marked }
+}
+
+test('the drop mark names the edge the dragged row will land on', async () => {
+  // The mark is the only feedback a pointer drag gives before release, so which
+  // row carries it and on which edge is the whole contract.
+  const { rerender } = await mountPage(hostStub({
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
+    view: VIEW,
+  }))
+  let state = measuredPanel(await rerender())
+  const grip = position => gripAt(state.panel, position)
+  const press = (position, pointerId) => grip(position).props.onPointerDown({
+    button: 0, pointerId, preventDefault() {}, currentTarget: { setPointerCapture() {} },
+  })
+
+  press(0, 1)
+  state = measuredPanel(await rerender())
+  // Past the second row's midpoint: the row lands just after it.
+  grip(0).props.onPointerMove({ clientY: 60 })
+  state = measuredPanel(await rerender())
+  assert.deepEqual(state.marked, [undefined, 'after', undefined])
+  // All the way down: the last row's trailing edge.
+  grip(0).props.onPointerMove({ clientY: 999 })
+  state = measuredPanel(await rerender())
+  assert.deepEqual(state.marked, [undefined, undefined, 'after'])
+  grip(0).props.onPointerUp({})
+  state = measuredPanel(await rerender())
+  // Dragging the third row up past the first: the edge above the row it passed.
+  press(2, 2)
+  state = measuredPanel(await rerender())
+  grip(2).props.onPointerMove({ clientY: 5 })
+  state = measuredPanel(await rerender())
+  assert.deepEqual(state.marked, ['before', undefined, undefined])
+  grip(2).props.onPointerUp({})
+})
+
+test('the last row cannot move further down', async () => {
+  const { tree, rerender, calls } = await mountPage(hostStub({
+    pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
+    view: VIEW,
+  }))
+  gripAt(panelOf(tree), 2).props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+  await rerender()
+  assert.equal(calls.filter(body => body.op === 'pool' && body.action === 'order').length, 0)
+})
+
+test('every row carries a grip, which is how the order is edited', async () => {
   const { tree } = await mountPage(hostStub({
     pool: { baseUrl: 'https://relay.example.com', hasKey: true, configured: true },
     view: VIEW,
   }))
   const panel = panelOf(tree)
-  const rows = elementsOf(panel).filter(element => element.props?.className === 'cbcr-poolRow')
-  assert.equal(rows.length, 3)
-  const upInFirst = elementsOf(rows[0]).filter(element => element.props?.['aria-label'] === '上移')
-  const downInLast = elementsOf(rows[2]).filter(element => element.props?.['aria-label'] === '下移')
-  assert.equal(upInFirst[0].props.disabled, true)
-  assert.equal(downInLast[0].props.disabled, true)
+  const grips = elementsOf(panel).filter(element => element.type === 'button'
+    && element.props?.className === 'cbcr-poolGrip')
+  assert.equal(grips.length, 3)
+  // Each grip names the account it moves, so the three are distinguishable in a
+  // screen reader's control list; a shared label would read as three identical
+  // unlabelled buttons.
+  assert.deepEqual(grips.map(grip => grip.props['aria-label']), [
+    '拖动排序「ExampleOrg」，或用 ↑ ↓ 键调整',
+    '拖动排序「ThirdOrg」，或用 ↑ ↓ 键调整',
+    '拖动排序「SecondOrg」，或用 ↑ ↓ 键调整',
+  ])
+  // The list itself is named, so a screen reader announces what the order means.
+  const list = find(panel, element => element.props?.className === 'cbcr-poolChain')
+  assert.equal(list.props['aria-label'], '优先级')
 })
 
 /* --------------------------------------------------------------- dialogs */

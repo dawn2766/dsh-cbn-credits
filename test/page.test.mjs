@@ -15,13 +15,13 @@ import { loadBundle, textOf, button, byRole, elementsOf, press, type } from './h
 
 /** The account list the stub Host returns. */
 const ACCOUNTS = [
-  { org: 'Dawn2766', hasToken: true },
-  { org: 'Jarlic12', hasToken: true },
+  { org: 'ExampleOrg', hasToken: true },
+  { org: 'SecondOrg', hasToken: true },
 ]
 
 /** A settled reading for one account. */
 const snapshotOf = (overrides = {}) => ({
-  org: 'Dawn2766',
+  org: 'ExampleOrg',
   credits: { used: 5546.55, total: 7166, remaining: 1619.45, freeze: 222.93, percent: 77.404 },
   dev: { used: 1163.574, total: 17600, remaining: 16436.426 },
   ci: { used: 109.054, total: 160 },
@@ -30,11 +30,11 @@ const snapshotOf = (overrides = {}) => ({
 
 /** The two results a healthy stub read reports. */
 const RESULTS = [
-  { org: 'Dawn2766', ok: true, snapshot: snapshotOf() },
+  { org: 'ExampleOrg', ok: true, snapshot: snapshotOf() },
   {
-    org: 'Jarlic12', ok: true,
+    org: 'SecondOrg', ok: true,
     snapshot: snapshotOf({
-      org: 'Jarlic12',
+      org: 'SecondOrg',
       credits: { used: 0, total: 7166, remaining: 7166, freeze: 245.52, percent: 0 },
       dev: { used: 0.171, total: 17600, remaining: 17599.829 },
       ci: { used: 0.466, total: 160 },
@@ -53,7 +53,7 @@ const hostStub = (options = {}) => async body => {
     if (options.readFail !== undefined) return { ok: false, code: options.readFail }
     return { ok: true, readAt: Date.UTC(2026, 10, 29, 8, 0, 0), accounts, results: options.results ?? RESULTS }
   }
-  if (body.op === 'save') return { ok: true, org: body.org || 'Dawn2766', accounts }
+  if (body.op === 'save') return { ok: true, org: body.org || 'ExampleOrg', accounts }
   if (body.op === 'remove') return { ok: true, accounts: accounts.filter(entry => entry.org !== body.org) }
   return { ok: false, code: 'unknown-operation' }
 }
@@ -85,14 +85,14 @@ const inputsOf = tree => elementsOf(tree).filter(element => element.type === 'in
 test('the page renders one card per account, titled by its organization', async () => {
   const { tree } = await mountPage()
   const cards = elementsOf(tree).filter(element => element.props['data-org'] !== undefined)
-  assert.deepEqual(cards.map(card => card.props['data-org']), ['Dawn2766', 'Jarlic12'])
-  assert.ok(textOf(cards[0]).includes('Dawn2766'))
-  assert.ok(textOf(cards[1]).includes('Jarlic12'))
+  assert.deepEqual(cards.map(card => card.props['data-org']), ['ExampleOrg', 'SecondOrg'])
+  assert.ok(textOf(cards[0]).includes('ExampleOrg'))
+  assert.ok(textOf(cards[1]).includes('SecondOrg'))
 })
 
 test('a settled reading states used over total, the percentage and the in-flight amount', async () => {
   const { tree } = await mountPage()
-  const text = textOf(cardOf(tree, 'Dawn2766')).join(' ')
+  const text = textOf(cardOf(tree, 'ExampleOrg')).join(' ')
   assert.match(text, /5,?546\.55/)
   assert.match(text, /7,?166/)
   assert.match(text, /77\.4%/)
@@ -117,7 +117,7 @@ test('an account whose credits are all in flight still shows its numbers', async
   // used 0 with credits in flight is a real reading, not an error and not a
   // state: the card shows it the same way it shows any other reading.
   const { tree } = await mountPage()
-  const text = textOf(cardOf(tree, 'Jarlic12')).join(' ')
+  const text = textOf(cardOf(tree, 'SecondOrg')).join(' ')
   assert.match(text, /已用\s*0/)
   assert.match(text, /7,?166/)
   assert.match(text, /0\.0%/)
@@ -127,14 +127,14 @@ test('an account whose credits are all in flight still shows its numbers', async
 test('a failed account carries its own reason and a retry, and the others still report', async () => {
   const { tree } = await mountPage(hostStub({
     results: [
-      { org: 'Dawn2766', ok: false, code: 'forbidden', readAt: Date.now() },
-      { org: 'Jarlic12', ok: true, snapshot: snapshotOf({ org: 'Jarlic12' }) },
+      { org: 'ExampleOrg', ok: false, code: 'forbidden', readAt: Date.now() },
+      { org: 'SecondOrg', ok: true, snapshot: snapshotOf({ org: 'SecondOrg' }) },
     ],
   }))
-  const failed = cardOf(tree, 'Dawn2766')
+  const failed = cardOf(tree, 'ExampleOrg')
   assert.ok(textOf(failed).join(' ').includes('令牌无效或无权读取该组织额度'), textOf(failed).join(' '))
   assert.ok(button(failed, '重试'), 'a failed card offers no retry')
-  assert.equal(button(cardOf(tree, 'Jarlic12'), '重试'), undefined)
+  assert.equal(button(cardOf(tree, 'SecondOrg'), '重试'), undefined)
 })
 
 test('a failed first read says the list could not be read and offers a retry', async () => {
@@ -199,10 +199,10 @@ test('the add dialog requires a token rather than silently saving nothing', asyn
 
 test('an edit dialog keeps the stored token and hides the organization behind a disclosure', async () => {
   const { tree, rerender } = await mountPage()
-  press(button(cardOf(tree, 'Jarlic12'), '编辑'))
+  press(button(cardOf(tree, 'SecondOrg'), '编辑'))
   const dialog = byRole(await rerender(), 'dialog')
   assert.ok(dialog, 'edit opened no dialog')
-  assert.ok(textOf(dialog).join(' ').includes('正在编辑「Jarlic12」'), textOf(dialog).join(' '))
+  assert.ok(textOf(dialog).join(' ').includes('正在编辑「SecondOrg」'), textOf(dialog).join(' '))
   assert.ok(textOf(dialog).join(' ').includes('留空则保留当前令牌'), 'an edit does not say the stored token is kept')
   const disclosure = elementsOf(dialog).find(element => element.props['aria-expanded'] === 'false')
   assert.ok(disclosure, 'the dialog has no disclosure for the organization')
@@ -215,30 +215,30 @@ test('an edit dialog keeps the stored token and hides the organization behind a 
     ['dsh-cbn-credits-field-token', 'dsh-cbn-credits-field-org'],
   )
   // The organization input is pre-filled with the account it edits.
-  assert.equal(inputsOf(expanded)[1].props.value, 'Jarlic12')
+  assert.equal(inputsOf(expanded)[1].props.value, 'SecondOrg')
 })
 
 test('an edit with nothing changed cannot be saved', async () => {
   const { tree, rerender } = await mountPage()
-  press(button(cardOf(tree, 'Dawn2766'), '编辑'))
+  press(button(cardOf(tree, 'ExampleOrg'), '编辑'))
   const dialog = byRole(await rerender(), 'dialog')
   assert.equal(button(dialog, '保存').props.disabled, true, 'Save is enabled before anything changed')
 })
 
 test('an edit sends the organization it replaces', async () => {
   const { tree, calls, rerender } = await mountPage()
-  press(button(cardOf(tree, 'Jarlic12'), '编辑'))
+  press(button(cardOf(tree, 'SecondOrg'), '编辑'))
   const dialog = byRole(await rerender(), 'dialog')
   type(inputsOf(dialog)[0], 'newtokentoken')
   const typed = await rerender()
   elementsOf(typed).find(element => element.type === 'form').props.onSubmit({ preventDefault() {} })
   const saves = calls.filter(body => body.op === 'save')
-  assert.deepEqual(saves, [{ op: 'save', org: 'Jarlic12', token: 'newtokentoken', replaces: 'Jarlic12' }])
+  assert.deepEqual(saves, [{ op: 'save', org: 'SecondOrg', token: 'newtokentoken', replaces: 'SecondOrg' }])
 })
 
 test('a rename drops the old organization\'s stale reading', async () => {
   const renamedAccounts = [
-    { org: 'Dawn2766', hasToken: true },
+    { org: 'ExampleOrg', hasToken: true },
     { org: 'Renamed', hasToken: true },
   ]
   const stub = async body => {
@@ -252,7 +252,7 @@ test('a rename drops the old organization\'s stale reading', async () => {
     return hostStub()(body)
   }
   const { tree, rerender } = await mountPage(stub)
-  press(button(cardOf(tree, 'Jarlic12'), '编辑'))
+  press(button(cardOf(tree, 'SecondOrg'), '编辑'))
   const dialog = byRole(await rerender(), 'dialog')
   // The organization field lives behind the disclosure.
   press(elementsOf(dialog).find(element => element.props['aria-expanded'] === 'false'))
@@ -269,10 +269,10 @@ test('a rename drops the old organization\'s stale reading', async () => {
 
 test('removing an account asks for confirmation, names the consequence, and focuses Cancel', async () => {
   const { tree, calls, rerender } = await mountPage()
-  press(button(cardOf(tree, 'Jarlic12'), '移除'))
+  press(button(cardOf(tree, 'SecondOrg'), '移除'))
   const dialog = byRole(await rerender(), 'dialog')
   assert.ok(dialog, 'remove opened no confirmation')
-  assert.ok(textOf(dialog).join(' ').includes('移除「Jarlic12」？'), textOf(dialog).join(' '))
+  assert.ok(textOf(dialog).join(' ').includes('移除「SecondOrg」？'), textOf(dialog).join(' '))
   assert.ok(textOf(dialog).join(' ').includes('这个账号的 CNB 令牌会一并删除'), textOf(dialog).join(' '))
   const cancel = button(dialog, '取消')
   assert.ok(cancel, 'the confirmation offers no Cancel')
@@ -283,12 +283,12 @@ test('removing an account asks for confirmation, names the consequence, and focu
 
 test('confirming a removal calls the Host and drops the card', async () => {
   const { tree, calls, rerender } = await mountPage()
-  press(button(cardOf(tree, 'Jarlic12'), '移除'))
+  press(button(cardOf(tree, 'SecondOrg'), '移除'))
   press(button(byRole(await rerender(), 'dialog'), '移除'))
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(calls.filter(body => body.op === 'remove'), [{ op: 'remove', org: 'Jarlic12' }])
+  assert.deepEqual(calls.filter(body => body.op === 'remove'), [{ op: 'remove', org: 'SecondOrg' }])
   const cards = elementsOf(await rerender()).filter(element => element.props['data-org'] !== undefined)
-  assert.deepEqual(cards.map(entry => entry.props['data-org']), ['Dawn2766'])
+  assert.deepEqual(cards.map(entry => entry.props['data-org']), ['ExampleOrg'])
 })
 
 test('a failed confirmation reports on the dialog instead of closing it', async () => {
@@ -300,7 +300,7 @@ test('a failed confirmation reports on the dialog instead of closing it', async 
     }
     return hostStub()(body)
   })
-  press(button(cardOf(tree, 'Jarlic12'), '移除'))
+  press(button(cardOf(tree, 'SecondOrg'), '移除'))
   press(button(byRole(await rerender(), 'dialog'), '移除'))
   await new Promise(resolve => setImmediate(resolve))
   const dialog = byRole(await rerender(), 'dialog')
@@ -312,7 +312,7 @@ test('a failed confirmation reports on the dialog instead of closing it', async 
 test('every dialog can be dismissed without writing anything', async () => {
   for (const label of ['添加账号', null]) {
     const { tree, calls, rerender } = await mountPage()
-    if (label === null) press(button(cardOf(tree, 'Dawn2766'), '编辑'))
+    if (label === null) press(button(cardOf(tree, 'ExampleOrg'), '编辑'))
     else press(button(tree, label))
     const dialog = byRole(await rerender(), 'dialog')
     assert.ok(dialog, 'no dialog to dismiss')
