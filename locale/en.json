@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CBN credits",
-    "description": "Adds a CBN credits page to DeepSeek Harness settings. It shows one row per CBN account — one organization each — with AI credits used and total, plus dev and CI core-hours, and lets you add, edit and remove them there. The same page carries the relay's call chain: import the relay address and a system key to see which account is spending right now, drag to reorder priority, and switch to another account at any time. Each account's CNB token and the system key live only in this machine's credential store and are read by the local service; reads happen when the page opens and when you press Refresh."
+    "description": "Adds a CBN credits page to DeepSeek Harness settings. A totals card at the top sums the allowance, used credits, what is left and what is in flight across every account; below it each CBN organization has a card with its AI credits, dev core-hours and CI core-hours as used and total, and you can add, edit and remove accounts there. The same page carries the relay's call chain: import the relay address and a system key to see which account is spending right now, drag to reorder priority, and switch to another account at any time. Each account's CNB token and the system key live only in this machine's credential store and are read by the local service; reads happen when the page opens and when you press Refresh."
   }
 }
