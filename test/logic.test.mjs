@@ -37,27 +37,39 @@ const VOLUME = {
   freeze_credit_in_milli: 222930,
 }
 
-test('normalize folds milli-credits and seconds into human units', () => {
+test('normalize keeps booked usage apart from actual usage', () => {
   const snapshot = normalize('ExampleOrg', QUOTA, VOLUME)
   assert.equal(snapshot.org, 'ExampleOrg')
-  // 7166000 milli = 7166 credits; 5546550 milli = 5546.55 credits.
+  // 7166000 milli = 7166 credits; 5546550 booked = 5546.55; 222930 frozen =
+  // 222.93, so 5769.48 credits are really gone and 1396.52 remain.
   assert.equal(snapshot.credits.total, 7166)
   assert.equal(snapshot.credits.used, 5546.55)
-  assert.equal(snapshot.credits.remaining, 1619.45)
   assert.equal(snapshot.credits.freeze, 222.93)
+  assert.equal(snapshot.credits.actual, 5769.48)
+  assert.equal(snapshot.credits.remaining, 1396.52)
+  // The percentage is the actual share, not the booked one: 5769.48 / 7166.
+  assert.ok(Math.abs(snapshot.credits.percent - 80.51) < 0.01, String(snapshot.credits.percent))
   // dev: 63360000 s = 17600 h; 4188868 s = 1163.574 h (rounded to 3 decimals).
   assert.equal(snapshot.dev.total, 17600)
   assert.equal(snapshot.dev.used, 1163.574)
   // ci: 576000 s = 160 h.
   assert.equal(snapshot.ci.total, 160)
   assert.equal(snapshot.ci.used, 108.737)
-  assert.ok(Math.abs(snapshot.credits.percent - 77.4) < 0.1)
+})
+
+test('the two readings and what is left add up to the allowance', () => {
+  // No credit may be counted twice or dropped between them.
+  const snapshot = normalize('ExampleOrg', QUOTA, VOLUME)
+  const { used, freeze, remaining, total } = snapshot.credits
+  assert.ok(Math.abs(used + freeze + remaining - total) < 1e-9, String(used + freeze + remaining))
 })
 
 test('normalize degrades missing resources to zero instead of throwing', () => {
   const snapshot = normalize('x', {}, {})
   assert.equal(snapshot.credits.total, 0)
   assert.equal(snapshot.credits.used, 0)
+  assert.equal(snapshot.credits.freeze, 0)
+  assert.equal(snapshot.credits.actual, 0)
   assert.equal(snapshot.credits.remaining, 0)
   assert.equal(snapshot.credits.percent, 0)
   assert.equal(snapshot.dev.total, 0)
@@ -70,17 +82,30 @@ test('normalize survives a zero allowance without dividing by zero', () => {
   assert.equal(snapshot.credits.percent, 0)
 })
 
-test('in-flight credits never leak into used or remaining', () => {
-  // CNB keeps unsettled charges in `freeze_credit_in_milli` until they settle:
-  // they are neither used nor available, so the three numbers must stay
-  // disjoint or the page would double-count them.
+test('frozen credits count as consumed, never as available', () => {
+  // CNB keeps unsettled charges in `freeze_credit_in_milli` until they settle.
+  // They are spent, so they leave the allowance, but they are not booked usage:
+  // 已用 stays 0 while 实际用量 and 剩余 already answer for them.
   const snapshot = normalize('SecondOrg', { credit_in_milli: { total: 7166000 } }, {
     credit_in_milli: 0, freeze_credit_in_milli: 245520,
   })
   assert.equal(snapshot.credits.used, 0)
-  assert.equal(snapshot.credits.remaining, 7166)
   assert.equal(snapshot.credits.freeze, 245.52)
-  assert.equal(snapshot.credits.used + snapshot.credits.remaining, snapshot.credits.total)
+  assert.equal(snapshot.credits.actual, 245.52)
+  assert.equal(snapshot.credits.remaining, 6920.48)
+  assert.ok(Math.abs(snapshot.credits.percent - 3.4261) < 0.001, String(snapshot.credits.percent))
+  assert.equal(snapshot.credits.used + snapshot.credits.freeze + snapshot.credits.remaining, snapshot.credits.total)
+})
+
+test('an overrun leaves a negative balance and a percentage past 100', () => {
+  // An allowance can be spent past its total; the page reports that rather than
+  // clamping it to nothing left.
+  const snapshot = normalize('x', { credit_in_milli: { total: 100000 } }, {
+    credit_in_milli: 90000, freeze_credit_in_milli: 20000,
+  })
+  assert.equal(snapshot.credits.actual, 110)
+  assert.equal(snapshot.credits.remaining, -10)
+  assert.ok(Math.abs(snapshot.credits.percent - 110) < 1e-9)
 })
 
 /**

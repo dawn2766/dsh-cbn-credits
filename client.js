@@ -69,12 +69,14 @@ window.__ModuleLoader__.load({
       removeDescription: '这个账号的 CNB 令牌会一并删除，本机不再读取它的额度；CNB 上的组织与账户不受影响。',
       credits: 'AI 积分',
       used: '已用',
+      actual: '实际用量',
+      actualHint: '进度条、百分比与剩余都按实际用量计算：已用加上冻结。',
       remaining: '剩余',
       percent: '{value}%',
       dev: '开发核时',
       ci: 'CI 核时',
-      inFlight: '在途',
-      inFlightHint: 'CNB 在任务进行中按实际消耗预冻结积分，任务结束后才上报为实际用量。这部分不计入「已用」，结束后会并入。',
+      freeze: '冻结',
+      freezeHint: 'AI 积分在任务进行中按消耗预冻结，任务结束后才计入已用；这一部分已经包含在实际用量里。',
       empty: '还没有添加 CBN 账号',
       emptyHint: '添加一个账号后，这里会显示它的 AI 积分已用量与总量。',
       loadFailedTitle: '无法读取账号列表',
@@ -150,7 +152,7 @@ window.__ModuleLoader__.load({
       summary: 'All accounts',
       summaryTotal: 'Total',
       summaryUsed: 'Used',
-      summaryLeft: 'left',
+      summaryLeft: 'Left',
       summaryPartial: '{settled}/{count} accounts read',
       summaryNoReading: 'No allowance reading yet',
       count: '{count} accounts',
@@ -182,12 +184,14 @@ window.__ModuleLoader__.load({
       removeDescription: 'Its CNB token is deleted with it, and this machine stops reading its allowance. The organization and the account on CNB itself are unaffected.',
       credits: 'AI credits',
       used: 'Used',
-      remaining: 'left',
+      actual: 'Actual usage',
+      actualHint: 'The bar, the percentage and what is left all follow actual usage: used plus frozen.',
+      remaining: 'Remaining',
       percent: '{value}%',
       dev: 'Dev core-hours',
       ci: 'CI core-hours',
-      inFlight: 'in flight',
-      inFlightHint: 'CNB pre-freezes credits from actual consumption while a task runs and reports them as usage once it ends. They are not counted in Used and join it then.',
+      freeze: 'Frozen',
+      freezeHint: 'CNB freezes AI credits from your consumption while a task runs and books them as used only when it ends; they are already part of actual usage.',
       empty: 'No CBN account yet',
       emptyHint: 'Add an account and its AI credit usage and allowance appear here.',
       loadFailedTitle: 'Could not read the account list',
@@ -296,6 +300,22 @@ window.__ModuleLoader__.load({
   font-variant-numeric: tabular-nums;
 }
 .cbcr-summaryPct { margin-left: auto; }
+/* The totals card's actual-usage line: the same shape as a card's caption, so
+   the two bars are read the same way. */
+.cbcr-summaryActual {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 1px 0 -2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.cbcr-summaryActualLabel { color: var(--dsw-alias-label-tertiary); }
+.cbcr-summaryActualVal { color: var(--dsw-alias-label-primary); font-weight: 510; }
+.cbcr-summaryActualLeft { color: var(--dsw-alias-label-tertiary); }
 .cbcr-summaryEmpty { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-summaryAsOf { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .cbcr-summaryHead .cbcr-summaryActions { margin-left: auto; }
@@ -324,6 +344,26 @@ window.__ModuleLoader__.load({
 .cbcr-amountOf { font-size: 13px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-amountSplit { flex: 1 1 auto; }
 .cbcr-amountPct { flex: none; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+/* The bar's caption line. It sits directly above the bar and carries the only
+   剩余 on the card, so the number and the picture are read together. The label
+   is present whenever 实际用量 differs from 已用: it is what tells the reader
+   which of the two numbers above the bar is being drawn. */
+.cbcr-actual {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  /* Pulled toward the bar it explains rather than the row above it: with the
+     card's 6px gap, this reads as caption-plus-picture, not as a third row. */
+  margin: 1px 0 -2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.cbcr-actualLabel { color: var(--dsw-alias-label-tertiary); }
+.cbcr-actualVal { color: var(--dsw-alias-label-primary); font-weight: 510; }
+.cbcr-actualLeft { color: var(--dsw-alias-label-tertiary); }
 .cbcr-meter {
   position: relative;
   height: 4px;
@@ -817,7 +857,7 @@ window.__ModuleLoader__.load({
     /**
      * The colour of the usage bar. This is the bar's fill only — the page names
      * no status in words, so a reading is reported, not judged.
-     * @param {number} percent - usage share.
+     * @param {number} percent - the share actually used.
      * @returns {'ok' | 'warn' | 'danger'} the bar's tone.
      */
     function tone(percent) {
@@ -978,17 +1018,29 @@ window.__ModuleLoader__.load({
      *
      * The card reports; it does not judge. There is no status word: a percentage
      * and a bar say how much of the allowance is gone, and a word would only
-     * repeat them. The three states that are not readings — in flight, reading,
-     * failed — are said plainly where the numbers would be.
+     * repeat them. The states that are not readings — reading, failed — are said
+     * plainly where the numbers would be.
      *
-     * Two rows of numbers, one bar between them: the reading on the first, the
-     * related allowances on the second. The percentage ends the first row rather
-     * than the bar's, so the bar stays the full width of the card.
+     * One allowance has two readings and the card keeps them apart, because
+     * confusing them is how a reader ends up trusting the wrong number:
+     *
+     *   已用     the credits CNB has booked. This is what CNB's own pages print.
+     *   实际用量  booked plus frozen: what the account has really consumed, and
+     *            the only reading the bar, the percentage and 剩余 answer to.
+     *
+     * So the first line is the booked figure with what is frozen beside it, the
+     * second line is the actual figure with what is left, and the bar sits
+     * directly under the line it draws. Reading down: components, result,
+     * picture. When nothing is frozen the two figures are the same number, so
+     * the frozen chip and the actual figure are left out rather than printing
+     * the same amount twice — there is no distinction to make then.
      */
     function AccountCard({ account, result, reading, busy, t, onEdit, onRemove, onRetry }) {
       const snapshot = result?.ok === true ? result.snapshot : undefined
       const credits = snapshot?.credits
       const percent = credits?.percent ?? 0
+      const freeze = Number(credits?.freeze) || 0
+      const actual = Number(credits?.actual) || 0
       const failed = result !== undefined && result.ok !== true
       return div('cbcr-card', { 'data-org': account.org },
         div('cbcr-cardHead', null,
@@ -1016,21 +1068,42 @@ window.__ModuleLoader__.load({
             : snapshot === undefined
               ? h('p', { className: 'cbcr-cardLoading' }, t(reading ? 'reading' : 'loading'))
               : [
+                  // The booked reading, plus the part of it that is only in
+                  // flight. Without a freeze these two are one figure, and the
+                  // frozen chip would name the same number twice.
                   div('cbcr-amount', { key: 'amount' },
                     h('span', { className: 'cbcr-amountLabel' }, t('used')),
                     h('span', { className: 'cbcr-amountMain' }, amount(credits.used)),
                     h('span', { className: 'cbcr-amountOf' }, `/ ${amount(credits.total)}`),
-                    h('span', { className: 'cbcr-amountOf' }, `· ${amount(credits.remaining)} ${t('remaining')}`),
-                    h('span', { className: 'cbcr-amountSplit' }),
+                    freeze > 0
+                      ? h('span', { className: 'cbcr-amountOf', title: t('freezeHint') },
+                          `· ${t('freeze')} ${amount(freeze)}`)
+                      : null,
+                  ),
+                  // The bar's own caption, directly above it: the reading the bar
+                  // draws, what that reading leaves, and the share. 实际用量 is
+                  // named in words whenever it differs from 已用, so the bar can
+                  // never be taken for a picture of the booked figure.
+                  div('cbcr-actual', { key: 'actual' },
+                    freeze > 0
+                      ? [
+                          h('span', { key: 'label', className: 'cbcr-actualLabel', title: t('actualHint') }, t('actual')),
+                          h('span', { key: 'value', className: 'cbcr-actualVal' }, amount(actual)),
+                        ]
+                      : null,
+                    h('span', { key: 'left', className: 'cbcr-actualLeft' },
+                      `${t('remaining')} ${amount(credits.remaining)}`),
+                    h('span', { key: 'split', className: 'cbcr-amountSplit' }),
                     credits.total > 0
-                      ? h('span', { className: 'cbcr-amountPct' }, t('percent').replace('{value}', percent.toFixed(1)))
+                      ? h('span', { key: 'pct', className: 'cbcr-amountPct' },
+                          t('percent').replace('{value}', percent.toFixed(1)))
                       : null,
                   ),
                   credits.total > 0
                     ? h(Meter, {
                         key: 'meter',
                         percent,
-                        label: `${account.org} ${t('credits')}`,
+                        label: `${account.org} ${t('credits')} ${t('actual')}`,
                         t,
                       })
                     : null,
@@ -1039,12 +1112,6 @@ window.__ModuleLoader__.load({
                       h('span', null, `${t('dev')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.dev.used)} / ${amount(snapshot.dev.total)}`)),
                       snapshot.ci.total > 0
                         ? h('span', null, `${t('ci')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.ci.used)} / ${amount(snapshot.ci.total)}`))
-                        : null,
-                      credits.freeze > 0
-                        ? h('span', { title: t('inFlightHint') },
-                            `${t('inFlight')} `,
-                            h('span', { className: 'cbcr-metaVal' }, amount(credits.freeze)),
-                          )
                         : null,
                     ),
                   ),
@@ -1055,10 +1122,10 @@ window.__ModuleLoader__.load({
 
     /**
      * The usage bar. It carries the same meaning wherever it appears: how much
-     * of this allowance is spent. The page names no status in words, so the bar
-     * is a reading, not a judgement.
+     * of this allowance is really spent, frozen credits included. The page names
+     * no status in words, so the bar is a reading, not a judgement.
      * @param {{ percent: number, label: string, t: (key: string) => string }} props -
-     *   the share used, the accessible name, and the translator.
+     *   the share actually used, the accessible name, and the translator.
      * @returns {React.ReactElement} the bar.
      */
     function Meter({ percent, label, t }) {
@@ -1087,9 +1154,10 @@ window.__ModuleLoader__.load({
      * read account is named by the count line, so a total can never look like it
      * covers an account it does not — the page does not fill a gap with a zero.
      *
-     * In-flight credits are summed apart from used credits, because they are
-     * apart: CNB freezes them during a task and reports them as usage only when
-     * it ends.
+     * The two readings of one allowance are summed separately and never merged
+     * into one number: 已用 is the booked sum, 实际用量 is booked plus frozen, and
+     * the bar and the percentage follow the actual sum. 剩余 answers to it too,
+     * so 已用 + 冻结 + 剩余 is the total allowance on the nose.
      *
      * @param {{
      *   accounts: Array<Record<string, any>>,
@@ -1123,7 +1191,8 @@ window.__ModuleLoader__.load({
           readAt = result.readAt
         }
       }
-      const percent = total > 0 ? (used / total) * 100 : 0
+      const actual = used + freeze
+      const percent = total > 0 ? (actual / total) * 100 : 0
       const counted = settled === accounts.length
         ? t('count').replace('{count}', String(accounts.length))
         : t('summaryPartial').replace('{settled}', String(settled)).replace('{count}', String(accounts.length))
@@ -1150,6 +1219,9 @@ window.__ModuleLoader__.load({
         settled === 0
           ? h('p', { className: 'cbcr-summaryEmpty', role: 'status' }, t('summaryNoReading'))
           : [
+              // The booked reading and what is frozen: the parts the actual
+              // figure is made of, each named. 剩余 is not here — it answers to
+              // the actual reading, so it belongs on the line below.
               div('cbcr-summaryFigures', { key: 'figures' },
                 h('span', { key: 'total' },
                   `${t('summaryTotal')} `,
@@ -1159,19 +1231,24 @@ window.__ModuleLoader__.load({
                   `${t('summaryUsed')} `,
                   h('span', { className: 'cbcr-metaVal' }, amount(used)),
                 ),
-                h('span', { key: 'left' },
-                  `${t('summaryLeft')} `,
-                  h('span', { className: 'cbcr-metaVal' }, amount(total - used)),
-                ),
-                h('span', { key: 'freeze' },
-                  `${t('inFlight')} `,
+                h('span', { key: 'freeze', title: t('freezeHint') },
+                  `${t('freeze')} `,
                   h('span', { className: 'cbcr-metaVal' }, amount(freeze)),
                 ),
-                h('span', { key: 'pct', className: 'cbcr-summaryPct' },
+              ),
+              // The result the bar draws, labelled in words, with the amount it
+              // leaves and the share. Same shape as an account card, so the two
+              // bars are read the same way.
+              div('cbcr-summaryActual', { key: 'actual' },
+                h('span', { className: 'cbcr-summaryActualLabel', title: t('actualHint') }, t('actual')),
+                h('span', { className: 'cbcr-summaryActualVal' }, amount(actual)),
+                h('span', { className: 'cbcr-summaryActualLeft' },
+                  `${t('summaryLeft')} ${amount(total - actual)}`),
+                h('span', { className: 'cbcr-summaryPct' },
                   t('percent').replace('{value}', percent.toFixed(1))),
               ),
               total > 0
-                ? h(Meter, { key: 'meter', percent, label: `${t('summary')} ${t('credits')}`, t })
+                ? h(Meter, { key: 'meter', percent, label: `${t('summary')} ${t('credits')} ${t('actual')}`, t })
                 : null,
             ],
       )

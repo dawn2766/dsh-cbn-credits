@@ -109,6 +109,17 @@ const coreHours = value => (Number(value) || 0) / 3600
 
 /**
  * Fold the two payloads into one flat, unit-normalized snapshot.
+ *
+ * One allowance, two readings, deliberately kept apart:
+ *   `used`    — booked usage: what CNB has already counted against the allowance.
+ *   `freeze`  — in flight: charged while a task runs, booked when it ends.
+ *   `actual`  — `used` + `freeze`: what the account has really consumed so far.
+ * `remaining` and `percent` answer to the actual reading, because "how much is
+ * left" is settled by what is gone, not by what has been booked; `used` stays
+ * the booked figure, which is the one CNB's own pages print. The three credit
+ * figures always account for the whole allowance: used + freeze + remaining
+ * equals total, so no credit is counted twice and none goes missing.
+ *
  * Missing fields degrade to 0 rather than throwing: CNB omits resources an
  * account does not have.
  * @param {string} org - organization slug.
@@ -116,7 +127,9 @@ const coreHours = value => (Number(value) || 0) / 3600
  * @param {Record<string, unknown>} volume - `/charge/volume` payload.
  * @returns {{
  *   org: string,
- *   credits: { used: number, total: number, remaining: number, freeze: number, percent: number },
+ *   credits: {
+ *     used: number, total: number, remaining: number, freeze: number, actual: number, percent: number,
+ *   },
  *   dev: { used: number, total: number, remaining: number },
  *   ci: { used: number, total: number },
  * }} the normalized snapshot.
@@ -125,7 +138,9 @@ export function normalize(org, quota = {}, volume = {}) {
   const allowance = quota ?? {}
   const usage = volume ?? {}
   const totalCredits = credits(allowance.credit_in_milli?.total)
-  const usedCredits = credits(usage.credit_in_milli)
+  const bookedCredits = credits(usage.credit_in_milli)
+  const frozenCredits = credits(usage.freeze_credit_in_milli)
+  const actualCredits = bookedCredits + frozenCredits
   const totalDev = coreHours(allowance.dev_in_sec?.total)
   const usedDev = coreHours(usage.dev_in_sec)
   const totalCi = coreHours(allowance.ci_in_sec?.total)
@@ -133,11 +148,12 @@ export function normalize(org, quota = {}, volume = {}) {
   return {
     org,
     credits: {
-      used: round(usedCredits),
+      used: round(bookedCredits),
       total: round(totalCredits),
-      remaining: round(totalCredits - usedCredits),
-      freeze: round(credits(usage.freeze_credit_in_milli)),
-      percent: totalCredits > 0 ? (usedCredits / totalCredits) * 100 : 0,
+      remaining: round(totalCredits - actualCredits),
+      freeze: round(frozenCredits),
+      actual: round(actualCredits),
+      percent: totalCredits > 0 ? (actualCredits / totalCredits) * 100 : 0,
     },
     dev: {
       used: round(usedDev),

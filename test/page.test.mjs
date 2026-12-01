@@ -22,7 +22,9 @@ const ACCOUNTS = [
 /** A settled reading for one account. */
 const snapshotOf = (overrides = {}) => ({
   org: 'ExampleOrg',
-  credits: { used: 5546.55, total: 7166, remaining: 1619.45, freeze: 222.93, percent: 77.404 },
+  credits: {
+    used: 5546.55, total: 7166, remaining: 1396.52, freeze: 222.93, actual: 5769.48, percent: 80.51,
+  },
   dev: { used: 1163.574, total: 17600, remaining: 16436.426 },
   ci: { used: 109.054, total: 160 },
   ...overrides,
@@ -35,7 +37,9 @@ const RESULTS = [
     org: 'SecondOrg', ok: true,
     snapshot: snapshotOf({
       org: 'SecondOrg',
-      credits: { used: 0, total: 7166, remaining: 7166, freeze: 245.52, percent: 0 },
+      credits: {
+        used: 0, total: 7166, remaining: 6920.48, freeze: 245.52, actual: 245.52, percent: 3.426,
+      },
       dev: { used: 0.171, total: 17600, remaining: 17599.829 },
       ci: { used: 0.466, total: 160 },
     }),
@@ -90,16 +94,57 @@ test('the page renders one card per account, titled by its organization', async 
   assert.ok(textOf(cards[1]).includes('SecondOrg'))
 })
 
-test('a settled reading states used over total, the percentage and the in-flight amount', async () => {
+test('a card states booked usage and the actual usage the bar draws, kept apart', async () => {
   const { tree } = await mountPage()
   const text = textOf(cardOf(tree, 'ExampleOrg')).join(' ')
-  assert.match(text, /5,?546\.55/)
-  assert.match(text, /7,?166/)
-  assert.match(text, /77\.4%/)
-  assert.match(text, /已用/)
-  // In-flight credits are named once, plainly, with no "settling" vocabulary.
-  assert.match(text, /在途\s+222\.93/)
+  // The booked reading keeps its own number and its own label.
+  assert.match(text, /已用\s*5,?546\.55/, text)
+  assert.match(text, /\/\s*7,?166/, text)
+  assert.match(text, /冻结\s*222\.93/, text)
+  // The actual reading is named, and it is what the bar and the percentage
+  // draw; 剩余 is subtracted from it, not from the booked figure.
+  assert.match(text, /实际用量\s*5,?769\.48/, text)
+  assert.match(text, /剩余\s*1,?396\.52/, text)
+  assert.match(text, /80\.5%/, text)
   assert.doesNotMatch(text, /结算中/)
+  // The booked figure must never be labelled as what the bar measures, and the
+  // two readings must not be confused in copy: 已用 does not say 实际用量.
+  assert.doesNotMatch(text, /已用\s*实际用量/)
+})
+
+test('the percentage on a card is the actual share, not the booked one', async () => {
+  const { tree } = await mountPage()
+  const card = cardOf(tree, 'ExampleOrg')
+  const text = textOf(card).join(' ')
+  // 5,546.55 / 7,166 = 77.4%; 5,769.48 / 7,166 = 80.5%. Only the latter is
+  // shown, so the number beside the bar always matches the bar.
+  assert.doesNotMatch(text, /77\.4%/, text)
+  const bar = elementsOf(card).find(element => element.props.role === 'progressbar')
+  assert.ok(bar, 'the card has no usage bar')
+  assert.equal(bar.props['aria-valuetext'], '80.5%', String(bar.props['aria-valuetext']))
+  assert.equal(bar.props['aria-valuenow'], 81, String(bar.props['aria-valuenow']))
+})
+
+test('a card with nothing frozen does not repeat one number as two readings', async () => {
+  // With no freeze the booked and actual figures are the same amount, so the
+  // card prints it once: a second label for the same number would invent a
+  // distinction that does not exist.
+  const { tree } = await mountPage(hostStub({
+    results: [{
+      org: 'ExampleOrg', ok: true,
+      snapshot: snapshotOf({
+        credits: {
+          used: 10, total: 100, remaining: 90, freeze: 0, actual: 10, percent: 10,
+        },
+      }),
+    }],
+  }))
+  const text = textOf(cardOf(tree, 'ExampleOrg')).join(' ')
+  assert.match(text, /已用\s*10/, text)
+  assert.equal(/冻结/.test(text), false, `a zero freeze was named: ${text}`)
+  assert.equal(/实际用量/.test(text), false, `a redundant actual figure was printed: ${text}`)
+  assert.match(text, /剩余\s*90/, text)
+  assert.match(text, /10\.0%/, text)
 })
 
 test('a card reports numbers and never judges them with a status word', async () => {
@@ -110,18 +155,20 @@ test('a card reports numbers and never judges them with a status word', async ()
   }
   // The reading itself is still there; only the verdict is gone.
   assert.match(text, /已用/)
-  assert.match(text, /77\.4%/)
+  assert.match(text, /80\.5%/)
 })
 
-test('an account whose credits are all in flight still shows its numbers', async () => {
-  // used 0 with credits in flight is a real reading, not an error and not a
+test('an account whose credits are all frozen still shows its numbers', async () => {
+  // booked 0 with credits frozen is a real reading, not an error and not a
   // state: the card shows it the same way it shows any other reading.
   const { tree } = await mountPage()
   const text = textOf(cardOf(tree, 'SecondOrg')).join(' ')
-  assert.match(text, /已用\s*0/)
-  assert.match(text, /7,?166/)
-  assert.match(text, /0\.0%/)
-  assert.match(text, /在途\s+245\.52/)
+  assert.match(text, /已用\s*0/, text)
+  assert.match(text, /7,?166/, text)
+  assert.match(text, /冻结\s*245\.52/, text)
+  // Nothing is booked, yet 3.4% of the allowance is gone — the bar says so.
+  assert.match(text, /3\.4%/, text)
+  assert.match(text, /剩余\s*6,?920\.48/, text)
 })
 
 test('a failed account carries its own reason and a retry, and the others still report', async () => {
@@ -158,26 +205,30 @@ test('the page title stands alone and the list actions live in the totals card',
   assert.ok(button(summary, '添加账号'))
 })
 
-test('the totals card sums what was read and keeps in-flight credits apart', async () => {
+test('the totals card sums both readings and subtracts the actual one', async () => {
   const { tree } = await mountPage()
   const summary = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-summary'))
   const text = textOf(summary).join(' ')
-  // 5,546.55 + 0 = 5,546.55 used of 7,166 + 7,166 total, 222.93 + 245.52 in flight.
+  // 5,546.55 + 0 booked, 222.93 + 245.52 frozen, so 6,015 of 14,332 is really
+  // gone and 8,317 remains. 已用 keeps the booked sum.
   assert.match(text, /总额度\s*14,?332/, text)
   assert.match(text, /已用\s*5,?546\.55/, text)
-  assert.match(text, /剩余\s*8,?785\.45/, text)
-  assert.match(text, /在途\s*468\.45/, text)
-  assert.match(text, /38\.7%/, text)
+  assert.match(text, /冻结\s*468\.45/, text)
+  assert.match(text, /实际用量\s*6,?015/, text)
+  assert.match(text, /剩余\s*8,?317/, text)
+  assert.match(text, /42\.0%/, text)
 })
 
-test('the totals card carries one bar for the whole allowance', async () => {
+test('the totals card carries one bar, and it draws the actual share', async () => {
   const { tree } = await mountPage()
   const summary = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-summary'))
   const bar = elementsOf(summary).find(element => element.props.role === 'progressbar')
   assert.ok(bar, 'the totals card has no usage bar')
-  // 5,546.55 of 14,332 is the same share the figures line prints.
-  assert.equal(bar.props['aria-valuenow'], 39, String(bar.props['aria-valuenow']))
-  assert.equal(bar.props['aria-valuetext'], '38.7%', String(bar.props['aria-valuetext']))
+  // 6,015 of 14,332 — the figure on the actual line, not the booked sum.
+  assert.equal(bar.props['aria-valuenow'], 42, String(bar.props['aria-valuenow']))
+  assert.equal(bar.props['aria-valuetext'], '42.0%', String(bar.props['aria-valuetext']))
+  // The bar names what it measures, so a screen reader cannot take it for 已用.
+  assert.match(bar.props['aria-label'], /实际用量/, String(bar.props['aria-label']))
 })
 
 test('the totals bar is left out when there is nothing to measure', async () => {

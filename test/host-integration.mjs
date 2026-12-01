@@ -440,9 +440,13 @@ try {
       const { credits, dev, ci } = result.snapshot
       if (!(credits.total > 0)) throw new Error(`account ${result.org} reports no allowance`)
       if (credits.used < 0 || credits.used > credits.total * 1.5) throw new Error(`account ${result.org} reports an implausible used amount`)
+      // The two readings must still account for the whole allowance.
+      if (Math.abs(credits.used + credits.freeze + credits.remaining - credits.total) > 0.01) {
+        throw new Error(`account ${result.org} does not add up: ${credits.used} + ${credits.freeze} + ${credits.remaining} != ${credits.total}`)
+      }
       console.log(
-        `live ${result.org}: credits ${credits.used} / ${credits.total}`
-        + ` (${credits.percent.toFixed(1)}%, ${credits.remaining} left)`
+        `live ${result.org}: credits used ${credits.used} / ${credits.total}`
+        + ` (frozen ${credits.freeze}, actual ${credits.actual}, ${credits.percent.toFixed(1)}%, ${credits.remaining} left)`
         + ` · dev ${dev.used} / ${dev.total} core-h`
         + (ci.total > 0 ? ` · ci ${ci.used} / ${ci.total} core-h` : ''),
       )

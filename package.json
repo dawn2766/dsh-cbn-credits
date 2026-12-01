@@ -1,8 +1,8 @@
 {
   "name": "dsh-cbn-credits",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
-  "description": "在 DeepSeek Harness 的设置里提供「CBN 额度」页：顶部汇总全部账号的总额度、已用、剩余与在途，下面每个 CBN 组织一张卡片列出 AI 积分、开发核时与 CI 核时（已用与总量），并可在页内添加、编辑、移除；同一页还提供「CBN 调用链路」，导入中转地址与系统级 API Key 后查看当前在用账号、拖动调整优先级、随时改用其他账号。",
+  "description": "在 DeepSeek Harness 的设置里提供「CBN 额度」页：顶部汇总全部账号的总额度、已用、冻结、实际用量与剩余，下面每个 CBN 组织一张卡片列出 AI 积分、开发核时与 CI 核时（已用与总量），并可在页内添加、编辑、移除；同一页还提供「CBN 调用链路」，导入中转地址与系统级 API Key 后查看当前在用账号、拖动调整优先级、随时改用其他账号。",
   "license": "MIT",
   "type": "module",
   "main": "index.js",
