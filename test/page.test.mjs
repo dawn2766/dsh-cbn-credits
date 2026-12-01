@@ -778,19 +778,19 @@ test('a card the Host returned no result for offers a retry instead of reading f
 
 /* ------------------------------------------------- the share column is a column */
 
-test('every share column is one width, whatever the reading is', async () => {
-  // The percentage column sits beside the bar, so a column that grows with its
-  // content shifts that card's track and breaks the alignment the cards are read
-  // as. The CSS declares the width; this pins the range of readings the page is
-  // expected to hold, so a future reading longer than that is a test failure
-  // rather than a silently misaligned page.
+test('the share sits against the bar, with no reserved column between them', async () => {
+  // The row is: label, bar, share. The share must take only the width its own
+  // glyphs need, so the bar runs up to it and the only space between them is the
+  // flex gap. Reserving a column for the widest possible reading lined the bars
+  // up across cards, but it left a hole beside every short one — 5.4% carried
+  // four blank characters — and the numbers line up anyway, because they end
+  // against the card's padding on every card.
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const rule = source.slice(source.indexOf('.cbcr-barPct {'), source.indexOf('}', source.indexOf('.cbcr-barPct {')))
-  assert.match(rule, /width:\s*\d+ch/, `the column has no fixed width: ${rule}`)
-  assert.doesNotMatch(rule, /min-width/, 'a minimum lets one card widen its own column')
-  const declared = Number(rule.match(/width:\s*(\d+)ch/)[1])
-  // `1235.0%` is the longest reading this ever draws in practice: four digits, a
-  // decimal, the separator and the sign. 8ch holds it with room for the glyphs.
-  const longest = '1235.0%'.length
-  assert.ok(declared >= longest, `the column is ${declared}ch but the longest reading is ${longest} glyphs`)
+  assert.doesNotMatch(rule, /(?:^|[^-])width:/, `the share reserves a column: ${rule}`)
+  assert.doesNotMatch(rule, /min-width/, `the share reserves a column: ${rule}`)
+  // It stays one line and its digits stay in step with each other.
+  const row = source.slice(source.indexOf('.cbcr-bar {'), source.indexOf('}', source.indexOf('.cbcr-bar {')))
+  assert.match(row, /display:\s*flex/, 'the row is no longer a flex line')
+  assert.match(rule, /font-variant-numeric:\s*tabular-nums/, 'the digits can shift as they change')
 })

@@ -329,18 +329,14 @@ window.__ModuleLoader__.load({
 .cbcr-bar { display: flex; align-items: center; gap: 8px; }
 .cbcr-barLabel { flex: none; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-bar .cbcr-meter { flex: 1 1 auto; }
-/* The share is a fixed-width column so the bar ends on the same x on every card:
-   without it a card printing 9.9% and one printing 100.0% end their bars a glyph
-   apart, and the stack of cards stops reading as a column. It is a width, not a
-   minimum: the reading this has to hold is up to four digits and a decimal
-   (1235.0%, seven glyphs), and a minimum would let that one card widen its own
-   column and re-narrow its track while its neighbours kept theirs. 8ch covers it
-   with the padding the separators need, and the number is right-aligned so it
-   stays against the bar. */
+/* The share closes the row and takes only the room its own glyphs need, so the
+   bar runs right up to it: the space between them is the flex gap and nothing
+   else. A reserved column would line the bars up across cards, but it buys that
+   by leaving a hole beside every short reading — 5.4% would carry four blank
+   characters — and the numbers already line up without one, because they end
+   against the card's padding on every card. */
 .cbcr-barPct {
   flex: none;
-  width: 8ch;
-  text-align: right;
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
