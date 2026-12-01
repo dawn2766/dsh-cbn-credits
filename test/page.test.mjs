@@ -144,7 +144,7 @@ test('a card with nothing frozen states one used figure and no frozen chip', asy
   assert.equal(/冻结/.test(text), false, `a zero freeze was named: ${text}`)
   assert.match(text, /总额度\s*100/, text)
   assert.match(text, /剩余\s*90/, text)
-  assert.match(text, /10\.0%/, text)
+  assert.match(text, /10%/, text)
 })
 
 test('a card reports numbers and never judges them with a status word', async () => {
@@ -227,7 +227,7 @@ test('the totals card sums both readings and subtracts the actual one', async ()
   assert.match(text, /冻结\s*468\.45/, text)
   assert.match(text, /总额度\s*14,?332/, text)
   assert.match(text, /剩余\s*8,?317/, text)
-  assert.match(text, /42\.0%/, text)
+  assert.match(text, /42%/, text)
 })
 
 test('the totals card carries one bar, and it draws the actual share', async () => {
@@ -237,7 +237,8 @@ test('the totals card carries one bar, and it draws the actual share', async () 
   assert.ok(bar, 'the totals card has no usage bar')
   // 6,015 of 14,332 — the figure on the actual line, not the booked sum.
   assert.equal(bar.props['aria-valuenow'], 42, String(bar.props['aria-valuenow']))
-  assert.equal(bar.props['aria-valuetext'], '42.0%', String(bar.props['aria-valuetext']))
+  // 42 is a whole share, so it prints without a decimal place.
+  assert.equal(bar.props['aria-valuetext'], '42%', String(bar.props['aria-valuetext']))
   // The bar names what it measures, so a screen reader cannot take it for 已用.
   assert.match(bar.props['aria-label'], /实际用量/, String(bar.props['aria-label']))
 })
@@ -490,10 +491,12 @@ test('the page renders the wording the current model uses', async () => {
 
 /* ------------------------------------------------ reading a share that overruns */
 
-test('a share above 100 prints as it is, clamped only where it has to be', async () => {
-  // An overspent allowance is a real reading: the page must say 110.0% rather
-  // than hide it, while the bar and its aria range stay inside their own bounds.
-  for (const [percent, shown] of [[110, '110.0%'], [123.9, '123.9%'], [1235, '1235.0%']]) {
+test('a share above 100 reads as full, and never prints past the whole', async () => {
+  // `已用 + 冻结` can pass 总额度 when a run books against an allowance that has
+  // since been lowered. The bar answers "how much of this allowance is spoken
+  // for", and there is no 110% of a whole, so a share past the top reads as full
+  // in words, in the bar and in the aria range alike.
+  for (const percent of [110, 123.9, 1235]) {
     const { tree } = await mountPage(hostStub({
       results: [{
         org: 'ExampleOrg', ok: true,
@@ -503,12 +506,34 @@ test('a share above 100 prints as it is, clamped only where it has to be', async
       }],
     }))
     const card = cardOf(tree, 'ExampleOrg')
-    assert.match(textOf(card).join(' '), new RegExp(shown.replace('.', '\\.')), shown)
+    const text = textOf(card).join(' ')
+    assert.match(text, /100%/, text)
+    // The overrun itself is not hidden: 剩余 goes negative and says so.
+    assert.match(text, /-10/, text)
     const bar = elementsOf(card).find(element => element.props.role === 'progressbar')
     assert.equal(bar.props['aria-valuenow'], 100, `a share of ${percent} left the aria range`)
-    assert.equal(bar.props['aria-valuetext'], shown, String(bar.props['aria-valuetext']))
+    assert.equal(bar.props['aria-valuetext'], '100%', String(bar.props['aria-valuetext']))
     assert.equal(bar.children[0].props.style.width, '100%')
     assert.equal(bar.children[0].props['data-tone'], 'danger')
+  }
+})
+
+test('a whole share prints without a decimal place, and a fraction keeps one', async () => {
+  // 42 is a whole share, so "42%" — the trailing .0 announced a precision the
+  // reading did not have, and it is the longest text the column has to hold.
+  for (const [percent, shown] of [[0, '0%'], [42, '42%'], [100, '100%'], [42.5, '42.5%'], [99.94, '99.9%'], [3.4261, '3.4%']]) {
+    const { tree } = await mountPage(hostStub({
+      results: [{
+        org: 'ExampleOrg', ok: true,
+        snapshot: snapshotOf({
+          credits: { used: percent, total: 100, remaining: 100 - percent, freeze: 0, actual: percent, percent },
+        }),
+      }],
+    }))
+    const card = cardOf(tree, 'ExampleOrg')
+    const bar = elementsOf(card).find(element => element.props.role === 'progressbar')
+    assert.equal(bar.props['aria-valuetext'], shown, `percent=${percent}`)
+    assert.match(textOf(card).join(' '), new RegExp(`\\b${shown.replace('.', '\\.')}`), `percent=${percent}`)
   }
 })
 
@@ -778,19 +803,27 @@ test('a card the Host returned no result for offers a retry instead of reading f
 
 /* ------------------------------------------------- the share column is a column */
 
-test('the share sits against the bar, with no reserved column between them', async () => {
-  // The row is: label, bar, share. The share must take only the width its own
-  // glyphs need, so the bar runs up to it and the only space between them is the
-  // flex gap. Reserving a column for the widest possible reading lined the bars
-  // up across cards, but it left a hole beside every short one — 5.4% carried
-  // four blank characters — and the numbers line up anyway, because they end
-  // against the card's padding on every card.
+test('the share column is sized to the longest text the page can print', async () => {
+  // The row is label, bar, share. The share sits in a fixed column so the bar
+  // ends on the same x on every card and the number keeps a little air instead of
+  // jamming against the track. The column must be sized to what the page can
+  // actually print and no wider: the share tops out at 100 and drops a trailing
+  // .0, so the longest reading is "99.9%" / "100%". 6ch is that plus the margin
+  // the % sign needs — `tabular-nums` fixes digit widths only, so the column
+  // cannot be sized by glyph count alone without risking a wrap.
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const rule = source.slice(source.indexOf('.cbcr-barPct {'), source.indexOf('}', source.indexOf('.cbcr-barPct {')))
-  assert.doesNotMatch(rule, /(?:^|[^-])width:/, `the share reserves a column: ${rule}`)
-  assert.doesNotMatch(rule, /min-width/, `the share reserves a column: ${rule}`)
-  // It stays one line and its digits stay in step with each other.
-  const row = source.slice(source.indexOf('.cbcr-bar {'), source.indexOf('}', source.indexOf('.cbcr-bar {')))
-  assert.match(row, /display:\s*flex/, 'the row is no longer a flex line')
-  assert.match(rule, /font-variant-numeric:\s*tabular-nums/, 'the digits can shift as they change')
+  assert.match(rule, /width:\s*6ch/, `the column is not sized to the longest reading: ${rule}`)
+  assert.doesNotMatch(rule, /min-width/, 'a minimum lets one card widen its own column')
+  assert.match(rule, /text-align:\s*right/, 'the reading does not sit against the bar')
+  assert.match(rule, /white-space:\s*nowrap/, 'a long reading could wrap inside the column')
+  // Both halves of that sizing are load-bearing, so pin them together: the
+  // share stops at the whole, and a whole print drops its .0. Any change to
+  // either widens the longest reading past 5 glyphs and this column stops
+  // fitting it.
+  const share = source.slice(source.indexOf('function share(value)'), source.indexOf('function shareText'))
+  assert.match(share, /Math\.min\(100,/, 'the share no longer stops at the whole')
+  const text = source.slice(source.indexOf('function shareText'), source.indexOf('function tone'))
+  assert.match(text, /endsWith\('\.0'\)/, 'a whole share prints a decimal again')
+  assert.match(text, /slice\(0, -2\)/, 'a whole share prints a decimal again')
 })

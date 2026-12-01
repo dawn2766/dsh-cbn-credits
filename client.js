@@ -329,14 +329,23 @@ window.__ModuleLoader__.load({
 .cbcr-bar { display: flex; align-items: center; gap: 8px; }
 .cbcr-barLabel { flex: none; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-bar .cbcr-meter { flex: 1 1 auto; }
-/* The share closes the row and takes only the room its own glyphs need, so the
-   bar runs right up to it: the space between them is the flex gap and nothing
-   else. A reserved column would line the bars up across cards, but it buys that
-   by leaving a hole beside every short reading — 5.4% would carry four blank
-   characters — and the numbers already line up without one, because they end
-   against the card's padding on every card. */
+/* The share is a fixed column so the bar ends on the same x on every card, and
+   the number keeps a little air rather than jamming against the track. The
+   column is sized to the longest text the page can print: the share tops out at
+   100 and drops a trailing .0, so the longest reading is "99.9%" / "100%".
+   6ch holds that and no more — note tabular-nums fixes the width of digits
+   only, so the % sign is wider than one of them, and sized by glyph count alone
+   the five-glyph reading would sit right on the column's edge and could wrap. A
+   wider column (this was 8ch) leaves a hole beside every short reading, which is
+   the defect it must not reintroduce. It is a width, not a minimum, so nothing
+   can widen one card's column and re-narrow its track. Right-aligned, so the
+   reading's right edge lands in the same place on every card even though "0%" and
+   "99.9%" start at different x. */
 .cbcr-barPct {
   flex: none;
+  width: 6ch;
+  text-align: right;
+  white-space: nowrap;
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
@@ -915,25 +924,40 @@ window.__ModuleLoader__.load({
      * The share crosses the Host seam as JSON, so nothing here is guaranteed to
      * be a number: a snapshot from an older build, or a relay that echoes a
      * string, must still render a page rather than throw inside `toFixed`. A
-     * value that cannot be read as a number, or that is negative, reads as 0;
-     * a share above 100 is kept, because over-spending is real and the reading
-     * must say so.
+     * value that cannot be read as a number, or that is negative, reads as 0.
+     *
+     * The ceiling is 100. `已用 + 冻结` can exceed 总额度 when a run books against
+     * an allowance that has since been lowered, but the bar answers "how much of
+     * this allowance is spoken for", and there is no such thing as 110% of a
+     * whole: a share past the top is full. The Host keeps the raw overrun in
+     * `actual` and `remaining` (which goes negative), so nothing is hidden — this
+     * is the one number that is a proportion, and it stops at the whole.
      * @param {unknown} value - the share that arrived.
-     * @returns {number} a finite, non-negative share.
+     * @returns {number} a finite share between 0 and 100.
      */
     function share(value) {
       const number = Number(value)
-      return Number.isFinite(number) && number > 0 ? number : 0
+      if (!Number.isFinite(number) || number <= 0) return 0
+      return Math.min(100, number)
     }
 
     /**
      * The one place a share becomes text, so the bar's label, its accessible
      * value and the figure beside it can never disagree.
+     *
+     * A whole number prints without a decimal, and anything else prints one
+     * place: a reading of 42 is "42%", not "42.0%". The longest text this can
+     * produce is therefore five glyphs ("99.9%" / "100%"), which is what the
+     * column beside the bar is sized to.
      * @param {number} percent - a share from {@link share}.
-     * @returns {string} the share to one decimal place, without the sign.
+     * @returns {string} the share as text, without the sign.
      */
     function shareText(percent) {
-      return share(percent).toFixed(1)
+      const value = share(percent)
+      // `toFixed(1)` already rounds to one place; a value whose one-place form is
+      // its integer form is an integer share, and prints as one.
+      const fixed = value.toFixed(1)
+      return fixed.endsWith('.0') ? fixed.slice(0, -2) : fixed
     }
 
     /**
@@ -1312,11 +1336,13 @@ window.__ModuleLoader__.load({
      * @returns {React.ReactElement} the bar.
      */
     function Meter({ percent, label, t, hintId }) {
+      // `share` already stops at 0 and at the whole, so this needs no bounds of
+      // its own — one clamp, in the one place a share is read.
       const value = share(percent)
       return h('div', {
         className: 'cbcr-meter',
         role: 'progressbar',
-        'aria-valuenow': Math.round(Math.min(100, value)),
+        'aria-valuenow': Math.round(value),
         'aria-valuemin': 0,
         'aria-valuemax': 100,
         'aria-valuetext': t('percent').replace('{value}', shareText(value)),
@@ -1326,7 +1352,7 @@ window.__ModuleLoader__.load({
         h('div', {
           className: 'cbcr-meterFill', 'data-tone': tone(value),
           // A non-zero share keeps a sliver of fill so the bar cannot read as empty.
-          style: { width: `${Math.min(100, Math.max(value > 0 ? 1 : 0, value))}%` },
+          style: { width: `${Math.max(value > 0 ? 1 : 0, value)}%` },
         }),
       )
     }
