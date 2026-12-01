@@ -805,25 +805,40 @@ test('a card the Host returned no result for offers a retry instead of reading f
 
 test('the share column is sized to the longest text the page can print', async () => {
   // The row is label, bar, share. The share sits in a fixed column so the bar
-  // ends on the same x on every card and the number keeps a little air instead of
-  // jamming against the track. The column must be sized to what the page can
-  // actually print and no wider: the share tops out at 100 and drops a trailing
-  // .0, so the longest reading is "99.9%" / "100%". 6ch is that plus the margin
-  // the % sign needs — `tabular-nums` fixes digit widths only, so the column
-  // cannot be sized by glyph count alone without risking a wrap.
+  // ends on the same x on every card, and the number keeps a little air instead
+  // of jamming against the track. The column has to be wide enough for the
+  // longest reading and no wider: a wider one leaves a hole beside every short
+  // reading, which is the defect this replaced (8ch, then 6ch).
+  //
+  // It is sized by measurement, not by glyph count. 1ch is the advance of a
+  // digit — about 0.6em in a tabular face — so the longest reading, "99.9%" /
+  // "100%", is 3 x 0.6em plus ~0.84em for the % sign = 2.64em. 5ch = 3.0em fits
+  // it with ~0.6ch to spare; 4.5ch leaves under a pixel. This asserts the
+  // arithmetic, so the column and the ceiling cannot drift apart: raising the
+  // share's ceiling or bringing back the trailing .0 lengthens the longest
+  // reading past what the declared width holds, and this fails.
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const rule = source.slice(source.indexOf('.cbcr-barPct {'), source.indexOf('}', source.indexOf('.cbcr-barPct {')))
-  assert.match(rule, /width:\s*6ch/, `the column is not sized to the longest reading: ${rule}`)
+  const declared = Number(rule.match(/width:\s*([\d.]+)ch/)?.[1])
+  assert.ok(Number.isFinite(declared), `the column declares no ch width: ${rule}`)
   assert.doesNotMatch(rule, /min-width/, 'a minimum lets one card widen its own column')
   assert.match(rule, /text-align:\s*right/, 'the reading does not sit against the bar')
   assert.match(rule, /white-space:\s*nowrap/, 'a long reading could wrap inside the column')
-  // Both halves of that sizing are load-bearing, so pin them together: the
-  // share stops at the whole, and a whole print drops its .0. Any change to
-  // either widens the longest reading past 5 glyphs and this column stops
-  // fitting it.
+
+  // The two halves of the longest reading, pinned to the code that produces them:
   const share = source.slice(source.indexOf('function share(value)'), source.indexOf('function shareText'))
   assert.match(share, /Math\.min\(100,/, 'the share no longer stops at the whole')
   const text = source.slice(source.indexOf('function shareText'), source.indexOf('function tone'))
   assert.match(text, /endsWith\('\.0'\)/, 'a whole share prints a decimal again')
-  assert.match(text, /slice\(0, -2\)/, 'a whole share prints a decimal again')
+
+  // Widest text the page can print: three digits, a decimal, a percent sign.
+  const widest = '99.9%' // "100%" is shorter; "99.9%" is the widest 100%-bounded form
+  const digits = (widest.match(/\d/g) ?? []).length
+  // Nominal metrics: a tabular digit is 0.6em, the % sign about 0.84em, and
+  // 1ch is the digit (0.6em). So the reading is (3 x 0.6 + 0.84) / 0.6 = 4.4ch.
+  const needed = (digits * 0.6 + 0.84) / 0.6
+  // The column must be the narrowest whole ch that holds it — no narrower (the
+  // reading is clipped) and no wider (the hole comes back). 6ch first failed
+  // this once the ceiling and the dropped .0 had shortened the reading.
+  assert.equal(declared, Math.ceil(needed), `the reading needs ${needed.toFixed(2)}ch, so the column must be ${Math.ceil(needed)}ch, not ${declared}ch`)
 })

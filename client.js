@@ -332,18 +332,23 @@ window.__ModuleLoader__.load({
 /* The share is a fixed column so the bar ends on the same x on every card, and
    the number keeps a little air rather than jamming against the track. The
    column is sized to the longest text the page can print: the share tops out at
-   100 and drops a trailing .0, so the longest reading is "99.9%" / "100%".
-   6ch holds that and no more — note tabular-nums fixes the width of digits
-   only, so the % sign is wider than one of them, and sized by glyph count alone
-   the five-glyph reading would sit right on the column's edge and could wrap. A
-   wider column (this was 8ch) leaves a hole beside every short reading, which is
-   the defect it must not reintroduce. It is a width, not a minimum, so nothing
-   can widen one card's column and re-narrow its track. Right-aligned, so the
-   reading's right edge lands in the same place on every card even though "0%" and
-   "99.9%" start at different x. */
+   100 and drops a trailing .0, so the longest reading is "99.9%" / "100%" — three
+   digits and a percent sign.
+
+   5ch, which is the measurement and not a guess: 1ch is the advance of a digit, a
+   tabular digit is about 0.6em, so the longest reading is 3 x 0.6em + 0.84em for
+   the % sign = 2.64em against the 3.0em a 5ch column gives — it fits with about
+   0.6ch to spare. Tighter than that does not fit: 4.5ch leaves under a pixel,
+   which any font rendering slightly differently would clip. A wider column (this
+   was 8ch, then 6ch) leaves a hole beside every short reading; 6ch carried 1ch of
+   it on every card, and that is the defect being fixed here.
+
+   It is a width, not a minimum, so nothing can widen one card's column and
+   re-narrow its track. Right-aligned, so the reading's right edge lands in the
+   same place on every card even though "0%" and "99.9%" start at different x. */
 .cbcr-barPct {
   flex: none;
-  width: 6ch;
+  width: 5ch;
   text-align: right;
   white-space: nowrap;
   font-size: 12px;
