@@ -36,6 +36,7 @@ window.__ModuleLoader__.load({
       title: 'CBN 额度',
       summary: '全部账号',
       summaryTotal: '总额度',
+      summaryUsed: '已用',
       summaryLeft: '剩余',
       summaryPartial: '{settled}/{count} 个账号已读取',
       summaryNoReading: '暂无可用的额度读数',
@@ -148,6 +149,7 @@ window.__ModuleLoader__.load({
       title: 'CBN credits',
       summary: 'All accounts',
       summaryTotal: 'Total',
+      summaryUsed: 'Used',
       summaryLeft: 'left',
       summaryPartial: '{settled}/{count} accounts read',
       summaryNoReading: 'No allowance reading yet',
@@ -1025,21 +1027,12 @@ window.__ModuleLoader__.load({
                       : null,
                   ),
                   credits.total > 0
-                    ? h('div', {
+                    ? h(Meter, {
                         key: 'meter',
-                        className: 'cbcr-meter',
-                        role: 'progressbar',
-                        'aria-valuenow': Math.round(Math.min(100, Math.max(0, percent))),
-                        'aria-valuemin': 0,
-                        'aria-valuemax': 100,
-                        'aria-valuetext': t('percent').replace('{value}', percent.toFixed(1)),
-                        'aria-label': `${account.org} ${t('credits')}`,
-                      },
-                        h('div', {
-                          className: 'cbcr-meterFill', 'data-tone': tone(percent),
-                          style: { width: `${Math.min(100, Math.max(percent > 0 ? 1 : 0, percent))}%` },
-                        }),
-                      )
+                        percent,
+                        label: `${account.org} ${t('credits')}`,
+                        t,
+                      })
                     : null,
                   div('cbcr-meta', { key: 'meta' },
                     div('cbcr-metaGroup', null,
@@ -1057,6 +1050,32 @@ window.__ModuleLoader__.load({
                   ),
                 ],
         ),
+      )
+    }
+
+    /**
+     * The usage bar. It carries the same meaning wherever it appears: how much
+     * of this allowance is spent. The page names no status in words, so the bar
+     * is a reading, not a judgement.
+     * @param {{ percent: number, label: string, t: (key: string) => string }} props -
+     *   the share used, the accessible name, and the translator.
+     * @returns {React.ReactElement} the bar.
+     */
+    function Meter({ percent, label, t }) {
+      return h('div', {
+        className: 'cbcr-meter',
+        role: 'progressbar',
+        'aria-valuenow': Math.round(Math.min(100, Math.max(0, percent))),
+        'aria-valuemin': 0,
+        'aria-valuemax': 100,
+        'aria-valuetext': t('percent').replace('{value}', percent.toFixed(1)),
+        'aria-label': label,
+      },
+        h('div', {
+          className: 'cbcr-meterFill', 'data-tone': tone(percent),
+          // A non-zero share keeps a sliver of fill so the bar cannot read as empty.
+          style: { width: `${Math.min(100, Math.max(percent > 0 ? 1 : 0, percent))}%` },
+        }),
       )
     }
 
@@ -1130,22 +1149,31 @@ window.__ModuleLoader__.load({
         ),
         settled === 0
           ? h('p', { className: 'cbcr-summaryEmpty', role: 'status' }, t('summaryNoReading'))
-          : div('cbcr-summaryFigures', null,
-              h('span', { key: 'total' },
-                `${t('summaryTotal')} `,
-                h('span', { className: 'cbcr-metaVal' }, `${amount(used)} / ${amount(total)}`),
+          : [
+              div('cbcr-summaryFigures', { key: 'figures' },
+                h('span', { key: 'total' },
+                  `${t('summaryTotal')} `,
+                  h('span', { className: 'cbcr-metaVal' }, amount(total)),
+                ),
+                h('span', { key: 'used' },
+                  `${t('summaryUsed')} `,
+                  h('span', { className: 'cbcr-metaVal' }, amount(used)),
+                ),
+                h('span', { key: 'left' },
+                  `${t('summaryLeft')} `,
+                  h('span', { className: 'cbcr-metaVal' }, amount(total - used)),
+                ),
+                h('span', { key: 'freeze' },
+                  `${t('inFlight')} `,
+                  h('span', { className: 'cbcr-metaVal' }, amount(freeze)),
+                ),
+                h('span', { key: 'pct', className: 'cbcr-summaryPct' },
+                  t('percent').replace('{value}', percent.toFixed(1))),
               ),
-              h('span', { key: 'left' },
-                `${t('summaryLeft')} `,
-                h('span', { className: 'cbcr-metaVal' }, amount(total - used)),
-              ),
-              h('span', { key: 'freeze' },
-                `${t('inFlight')} `,
-                h('span', { className: 'cbcr-metaVal' }, amount(freeze)),
-              ),
-              h('span', { key: 'pct', className: 'cbcr-summaryPct' },
-                t('percent').replace('{value}', percent.toFixed(1))),
-            ),
+              total > 0
+                ? h(Meter, { key: 'meter', percent, label: `${t('summary')} ${t('credits')}`, t })
+                : null,
+            ],
       )
     }
 

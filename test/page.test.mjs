@@ -162,11 +162,43 @@ test('the totals card sums what was read and keeps in-flight credits apart', asy
   const { tree } = await mountPage()
   const summary = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-summary'))
   const text = textOf(summary).join(' ')
-  // 5,546.55 + 0 = 5,546.55 of 7,166 + 7,166, and 222.93 + 245.52 in flight.
-  assert.match(text, /总额度\s*5,?546\.55\s*\/\s*14,?332/, text)
+  // 5,546.55 + 0 = 5,546.55 used of 7,166 + 7,166 total, 222.93 + 245.52 in flight.
+  assert.match(text, /总额度\s*14,?332/, text)
+  assert.match(text, /已用\s*5,?546\.55/, text)
   assert.match(text, /剩余\s*8,?785\.45/, text)
   assert.match(text, /在途\s*468\.45/, text)
   assert.match(text, /38\.7%/, text)
+})
+
+test('the totals card carries one bar for the whole allowance', async () => {
+  const { tree } = await mountPage()
+  const summary = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-summary'))
+  const bar = elementsOf(summary).find(element => element.props.role === 'progressbar')
+  assert.ok(bar, 'the totals card has no usage bar')
+  // 5,546.55 of 14,332 is the same share the figures line prints.
+  assert.equal(bar.props['aria-valuenow'], 39, String(bar.props['aria-valuenow']))
+  assert.equal(bar.props['aria-valuetext'], '38.7%', String(bar.props['aria-valuetext']))
+})
+
+test('the totals bar is left out when there is nothing to measure', async () => {
+  const { tree } = await mountPage(async body => {
+    if (body.op === 'read') {
+      return {
+        ok: true, readAt: Date.UTC(2026, 10, 29, 8, 0, 0), accounts: ACCOUNTS,
+        results: ACCOUNTS.map(account => ({
+          org: account.org,
+          ok: true,
+          snapshot: snapshotOf({
+            org: account.org,
+            credits: { used: 0, total: 0, remaining: 0, freeze: 0, percent: 0 },
+          }),
+        })),
+      }
+    }
+    return hostStub()(body)
+  })
+  const summary = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-summary'))
+  assert.equal(elementsOf(summary).some(element => element.props.role === 'progressbar'), false)
 })
 
 test('the totals card counts only the accounts whose reading landed', async () => {
@@ -180,7 +212,7 @@ test('the totals card counts only the accounts whose reading landed', async () =
   const text = textOf(summary).join(' ')
   // A failed account is not silently summed as zero: the count says so.
   assert.match(text, /1\/2 个账号已读取/, text)
-  assert.match(text, /总额度\s*5,?546\.55\s*\/\s*7,?166/, text)
+  assert.match(text, /总额度\s*7,?166/, text)
 })
 
 test('with no reading at all the totals card says so instead of showing zeros', async () => {
