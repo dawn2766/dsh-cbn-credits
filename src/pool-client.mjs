@@ -15,11 +15,10 @@
  * @module dsh-cbn-credits/pool-client
  */
 
+import { UPSTREAM_TIMEOUT_MS } from './quota.mjs'
+
 /** Largest pool response this module will read, in characters. */
 const RESPONSE_MAX = 64 * 1024
-
-/** Request timeout in milliseconds. */
-const TIMEOUT_MS = 15_000
 
 /** Stable error codes the page renders. */
 export const POOL_ERRORS = Object.freeze({
@@ -111,7 +110,7 @@ async function call(coordinates, options = {}) {
       accept: 'application/json',
     },
     redirect: 'error',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   }
   if (options.body !== undefined) {
     init.headers['content-type'] = 'application/json'

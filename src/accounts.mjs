@@ -49,7 +49,7 @@ export class AccountError extends Error {
  * @param {unknown} value - raw input.
  * @returns {string} the trimmed string, or `''` for a non-string.
  */
-export const text = value => (typeof value === 'string' ? value.trim() : '')
+const text = value => (typeof value === 'string' ? value.trim() : '')
 
 /**
  * Whether two organization slugs name the same account. CNB slugs are written

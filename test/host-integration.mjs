@@ -528,6 +528,22 @@ try {
   }
   step('a pool read never echoes the stored key', 'redacted')
 
+  // An address-only edit leaves the key field blank; the stored key must survive
+  // it, because the browser was never given the key to send back.
+  const addressOnly = await call({
+    op: 'pool', action: 'save', baseUrl: 'https://ai2.example.com', key: '',
+  })
+  if (addressOnly.body.ok !== true) {
+    throw new Error(`an address-only pool edit was refused: ${JSON.stringify(addressOnly.body)}`)
+  }
+  if (credentials.read().records['dsh-cbn-credits/pool'].payload.key !== 'sk-harness-system-key-123456') {
+    throw new Error('an address-only pool edit dropped the stored key')
+  }
+  if (addressOnly.body.pool.baseUrl !== 'https://ai2.example.com') {
+    throw new Error('an address-only pool edit did not move the origin')
+  }
+  step('a blank key keeps the stored system key', addressOnly.body.pool.baseUrl)
+
   // Editing the chain without live coordinates is refused rather than inventing one.
   const selectBeforeSave = await call({ op: 'pool', action: 'select', active: 'primary' })
   if (selectBeforeSave.body.ok === true) {
@@ -559,6 +575,45 @@ try {
     throw new Error(`a mutating pool GET returned ${poolGet.response.status}`)
   }
   step('a mutating pool GET is refused', String(poolGet.response.status))
+
+  // The credential seam is resolved per request, not captured at apply() time.
+  // A composition whose provider activates after this plugin must start working
+  // rather than answer "no credential store" forever — the failure this proves is
+  // one that only appears in a real Host's startup order.
+  {
+    const live = services.credentials
+    services.credentials = undefined
+    const denied = await call({ op: 'read' })
+    services.credentials = live
+    if (denied.body.ok !== false || denied.body.error !== 'no-credentials') {
+      throw new Error(`a missing credential store answered ${JSON.stringify(denied.body)}`)
+    }
+    if (denied.status !== 503) throw new Error(`a missing credential store answered ${denied.status}, not 503`)
+    const revived = await call({ op: 'read' })
+    if (revived.body.ok !== true) throw new Error(`the seam did not come back: ${JSON.stringify(revived.body)}`)
+    step('the credential seam is resolved per request', 'missing -> 503, restored -> ok')
+  }
+
+  // A body that is not JSON is a bad request, not an internal failure. The page
+  // only ever sends JSON, but this route is reachable by anything on loopback, and
+  // "bad-json" is the code the page names — "internal" would say nothing.
+  {
+    const junk = makeExchange({}, 'POST')
+    // Replace the body with something `JSON.parse` rejects, keeping the same
+    // hand-rolled request shape the harness already speaks.
+    const chunks = [Buffer.from('{not json', 'utf8')]
+    junk.request.on = function on(event, handler) {
+      if (event === 'data') for (const chunk of chunks) handler(chunk)
+      if (event === 'end') handler()
+      return this
+    }
+    await route.handler(junk.request, junk.response)
+    const parsed = JSON.parse(junk.response.payload || '{}')
+    if (junk.response.status !== 400 || parsed.error !== 'bad-json') {
+      throw new Error(`a non-JSON body answered ${junk.response.status} ${parsed.error}`)
+    }
+    step('a non-JSON body is refused as a bad request', `${junk.response.status} ${parsed.error}`)
+  }
 
   report.warnings = warnings
   if (args.json) console.log(JSON.stringify(report, null, 2))

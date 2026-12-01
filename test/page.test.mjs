@@ -10,6 +10,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import { loadBundle, textOf, button, byRole, elementsOf, press, type } from './harness-view.mjs'
 
@@ -485,4 +486,311 @@ test('the page renders the wording the current model uses', async () => {
   const { tree } = await mountPage()
   const text = textOf(tree).join(' ')
   assert.doesNotMatch(text, /结算中/)
+})
+
+/* ------------------------------------------------ reading a share that overruns */
+
+test('a share above 100 prints as it is, clamped only where it has to be', async () => {
+  // An overspent allowance is a real reading: the page must say 110.0% rather
+  // than hide it, while the bar and its aria range stay inside their own bounds.
+  for (const [percent, shown] of [[110, '110.0%'], [123.9, '123.9%'], [1235, '1235.0%']]) {
+    const { tree } = await mountPage(hostStub({
+      results: [{
+        org: 'ExampleOrg', ok: true,
+        snapshot: snapshotOf({
+          credits: { used: 110, total: 100, remaining: -10, freeze: 0, actual: 110, percent },
+        }),
+      }],
+    }))
+    const card = cardOf(tree, 'ExampleOrg')
+    assert.match(textOf(card).join(' '), new RegExp(shown.replace('.', '\\.')), shown)
+    const bar = elementsOf(card).find(element => element.props.role === 'progressbar')
+    assert.equal(bar.props['aria-valuenow'], 100, `a share of ${percent} left the aria range`)
+    assert.equal(bar.props['aria-valuetext'], shown, String(bar.props['aria-valuetext']))
+    assert.equal(bar.children[0].props.style.width, '100%')
+    assert.equal(bar.children[0].props['data-tone'], 'danger')
+  }
+})
+
+test('a share that is not a number still renders a page', async () => {
+  // The share crosses the Host seam as JSON, so a string or a non-finite value
+  // must not reach `toFixed` and take the whole page down with it.
+  for (const percent of ['42.5', undefined, null, Number.NaN, Number.POSITIVE_INFINITY, -5]) {
+    const { tree } = await mountPage(hostStub({
+      results: [{
+        org: 'ExampleOrg', ok: true,
+        snapshot: snapshotOf({
+          credits: { used: 10, total: 100, remaining: 90, freeze: 0, actual: 10, percent },
+        }),
+      }],
+    }))
+    const card = cardOf(tree, 'ExampleOrg')
+    const text = textOf(card).join(' ')
+    assert.doesNotMatch(text, /NaN|Infinity|undefined/, `percent=${String(percent)} printed: ${text}`)
+    const bar = elementsOf(card).find(element => element.props.role === 'progressbar')
+    assert.ok(bar, `percent=${String(percent)} dropped the bar`)
+    assert.ok(Number.isFinite(bar.props['aria-valuenow']), String(bar.props['aria-valuenow']))
+  }
+})
+
+test('a snapshot missing its core-hour sections does not throw', async () => {
+  const { tree } = await mountPage(hostStub({
+    results: [{
+      org: 'ExampleOrg', ok: true,
+      snapshot: { org: 'ExampleOrg', credits: { used: 10, total: 100, remaining: 90, freeze: 0, actual: 10, percent: 10 } },
+    }],
+  }))
+  const card = cardOf(tree, 'ExampleOrg')
+  assert.match(textOf(card).join(' '), /已用\s*10/, textOf(card).join(' '))
+  // The absent sections read as dashes rather than inventing a zero allowance.
+  assert.match(textOf(card).join(' '), /开发核时\s*—\s*\/\s*—/, textOf(card).join(' '))
+  assert.equal(/CI 核时/.test(textOf(card).join(' ')), false)
+})
+
+test('a card whose reading has no credits object is left out of the totals sum', async () => {
+  const { tree } = await mountPage(hostStub({
+    results: [
+      { org: 'ExampleOrg', ok: true, snapshot: { org: 'ExampleOrg' } },
+      { org: 'SecondOrg', ok: true, snapshot: snapshotOf({ org: 'SecondOrg' }) },
+    ],
+  }))
+  const summary = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-summary'))
+  const text = textOf(summary).join(' ')
+  // One of the two settled, so the count says so and the sum covers only it.
+  assert.match(text, /1\/2/, text)
+  assert.match(text, /已用\s*5,?546\.55/, text)
+})
+
+/* ---------------------------------------------------- the call-chain panel states */
+
+/** A configured pool the relay answered normally. */
+const POOL_OK = {
+  baseUrl: 'https://relay.example.com', hasKey: true, configured: true,
+}
+
+/**
+ * A Host stub for the pool subject alone.
+ * @param {Record<string, any>} answer - the `pool` read response.
+ * @returns {(body: Record<string, any>) => Promise<Record<string, any>>} the stub.
+ */
+const poolStub = answer => async body => (body.op === 'pool' ? answer : hostStub()(body))
+
+test('a configured pool whose read failed offers retry once and 修改接入 once', async () => {
+  // Both states already had a 修改接入 control (the head has one for a configured
+  // pool); printing it again in the body read as two different actions.
+  const { tree } = await mountPage(poolStub({
+    ok: true, configured: true, pool: POOL_OK, viewError: 'pool-network',
+  }))
+  const panel = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-pool'))
+  assert.ok(panel, 'the page has no call-chain panel')
+  const labels = elementsOf(panel)
+    .filter(element => element.type === 'button')
+    .map(element => textOf(element).join('').trim())
+  assert.deepEqual(labels, ['修改接入', '移除接入', '重试'], JSON.stringify(labels))
+  // The failure is still named, and it is still retryable.
+  assert.match(textOf(panel).join(' '), /读取调用链路失败/, textOf(panel).join(' '))
+})
+
+test('a relay address with a path names the field instead of a generic failure', async () => {
+  // The Host refuses the address; the code it returns has to be one the page can
+  // turn into the field's own sentence, or the dialog says "something failed".
+  // `pool-url-invalid` is what src/pool.mjs emits — the page's dictionary and its
+  // field map are keyed on exactly that spelling.
+  const { tree, rerender } = await mountPage(async body => {
+    if (body.op !== 'pool') return hostStub()(body)
+    if (body.action === 'save') return { ok: false, error: 'pool-url-invalid', field: 'baseUrl', pool: POOL_OK }
+    return {
+      ok: true, configured: true, pool: POOL_OK,
+      view: { active: 'a', accounts: [{ account: 'a', org: 'A', priority: 1, active: true, registered: true }] },
+    }
+  })
+  press(button(tree, '修改接入'))
+  const dialog = byRole(await rerender(), 'dialog')
+  assert.ok(dialog, 'the edit dialog did not open')
+  const address = elementsOf(dialog).find(element => element.type === 'input')
+  type(address, 'https://a.example/deeper')
+  const typed = await rerender()
+  elementsOf(typed).find(element => element.type === 'form').props.onSubmit({ preventDefault() {} })
+  await new Promise(resolve => setImmediate(resolve))
+  const next = byRole(await rerender(), 'dialog')
+  const fieldError = elementsOf(next).find(element => String(element.props.className).includes('cbcr-fieldError'))
+  assert.ok(fieldError, 'the address field reported nothing')
+  // The field's own sentence, not the generic "操作失败，请重试".
+  assert.match(textOf(fieldError).join(''), /https/, textOf(fieldError).join(''))
+  assert.doesNotMatch(textOf(next).join(' '), /操作失败/, textOf(next).join(' '))
+})
+
+test('the pool form keeps the stored key when only the address changes', async () => {
+  // The browser never receives the key, so the dialog must not require it again.
+  const { tree, calls, rerender } = await mountPage(poolStub({ ok: true, configured: true, pool: POOL_OK, view: { active: 'a', accounts: [] } }))
+  press(button(tree, '修改接入'))
+  const dialog = byRole(await rerender(), 'dialog')
+  const [address] = elementsOf(dialog).filter(element => element.type === 'input')
+  type(address, 'https://relay2.example.com')
+  const typed = await rerender()
+  elementsOf(typed).find(element => element.type === 'form').props.onSubmit({ preventDefault() {} })
+  await new Promise(resolve => setImmediate(resolve))
+  const save = calls.find(body => body.op === 'pool' && body.action === 'save')
+  assert.ok(save, 'no pool save was sent')
+  // The key field was left blank; blank has to reach the Host as "keep it".
+  assert.equal(save.key, '')
+  assert.equal(save.baseUrl, 'https://relay2.example.com')
+})
+
+/* --------------------------------------------------------- refusals and overlap */
+
+test('a non-2xx answer is named by the code it carries, not blamed on the network', async () => {
+  // The route answers `unknown-operation` with a status *and* a body. Treating
+  // every non-2xx as "unreachable" told the reader to check their connection
+  // when the real cause was a mismatched plugin build.
+  for (const [status, code, expected] of [
+    [400, 'unknown-operation', /本机服务不认识这个操作/],
+    [405, 'method-not-allowed', /拒绝了这个请求方式/],
+    [400, 'bad-json', /请求内容无法解析/],
+  ]) {
+    const { tree } = await mountPage(async body => ({ status, body: { ok: false, error: code } }))
+    const text = textOf(tree).join(' ')
+    assert.match(text, expected, `${code}: ${text}`)
+    assert.doesNotMatch(text, /无法连接本机服务/, `${code} was blamed on the network: ${text}`)
+  }
+})
+
+test('a first read that fails on the transport says so', async () => {
+  const { tree } = await mountPage(async body => ({ status: 502, body: { ok: false, error: 'gateway' } }))
+  // A status the page has no sentence for is still not silently dropped: the
+  // generic line appears rather than a page stuck on "reading".
+  assert.match(textOf(tree).join(' '), /操作失败|无法连接/, textOf(tree).join(' '))
+})
+
+test('the answer body decides what a 503 means, not the status alone', async () => {
+  // 503 is two different stories: the admission fence did not admit the request
+  // (busy, try again) and there is no credential store (nothing will fix itself).
+  // Both used to render as "the service is starting or busy", which sent a reader
+  // with a missing credential store looking for a startup they cannot trigger.
+  const denied = await mountPage(async () => ({ status: 503, body: { ok: false, error: 'no-credentials' } }))
+  assert.match(textOf(denied.tree).join(' '), /凭据库/, textOf(denied.tree).join(' '))
+  assert.doesNotMatch(textOf(denied.tree).join(' '), /正在启动或繁忙/, textOf(denied.tree).join(' '))
+
+  // A 503 no body explains is a service that is not up yet, and that still says
+  // so: the body outranks the status only when there is a body.
+  const bare = await mountPage(async () => ({ status: 503, body: undefined }))
+  assert.match(textOf(bare.tree).join(' '), /正在启动或繁忙/, textOf(bare.tree).join(' '))
+})
+
+test('a refresh that fails keeps the readings the page already had', async () => {
+  // A failed refresh is a stale page, not an empty one: the cards the reader was
+  // looking at must survive, with the banner saying the numbers are not current.
+  const { section, runtime, injected, calls } = await loadBundle(hostStub())
+  const settled = await runtime.mount(section, injected)
+  assert.ok(cardOf(settled, 'ExampleOrg'), 'the page started with no card')
+  // From here the transport itself fails, which is not an answer the route can
+  // send: `fetch` rejects, and the page has to name that without losing its data.
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    calls.push(body)
+    if (body.op === 'read') throw new Error('offline')
+    return { ok: true, status: 200, json: async () => await hostStub()(body) }
+  }
+  const summary = elementsOf(settled).find(element => String(element.props.className).includes('cbcr-summary'))
+  press(button(summary, '刷新'))
+  await new Promise(resolve => setImmediate(resolve))
+  const after = await runtime.mount(section, injected)
+  assert.ok(cardOf(after, 'ExampleOrg'), 'a failed refresh wiped the account cards')
+  assert.match(textOf(after).join(' '), /无法连接本机服务/, textOf(after).join(' '))
+})
+
+/* ---------------------------------------- failures that had no way to be seen */
+
+test('a pool write started from the page reports its failure on the page', async () => {
+  // 改用 and drag-reorder write straight from the page, where there is no dialog
+  // to carry an error line. Before this, a refused write did nothing at all: the
+  // rows kept their order, no text appeared, and pressing again re-sent the same
+  // failing request with no sign anything had happened.
+  const entries = [
+    { account: 'a', org: 'A', priority: 1, active: true, registered: true },
+    { account: 'b', org: 'B', priority: 2, active: false, registered: true },
+  ]
+  const { tree, rerender } = await mountPage(async body => {
+    if (body.op !== 'pool') return hostStub()(body)
+    if (body.action === 'select' || body.action === 'order') {
+      return { ok: false, error: 'pool-unauthorized', pool: POOL_OK, configured: true }
+    }
+    return { ok: true, configured: true, pool: POOL_OK, view: { active: 'a', accounts: entries } }
+  })
+  const select = button(tree, '改用')
+  assert.ok(select, 'the panel offers no way to make an entry active')
+  press(select)
+  await new Promise(resolve => setImmediate(resolve))
+  const after = await rerender()
+  const alerts = elementsOf(after).filter(element => element.props.role === 'alert')
+  assert.ok(alerts.length > 0, 'a refused page-level pool write reported nothing')
+  // The page banner carries it — the same sink a failed refresh uses.
+  const banner = elementsOf(after).find(element => String(element.props.className).includes('cbcr-banner'))
+  assert.ok(banner, 'no banner was raised for the refused write')
+  assert.match(textOf(banner).join(' '), /API Key 无效/, textOf(banner).join(' '))
+})
+
+test('an organization error opens the field that holds the answer', async () => {
+  // The organization field lives behind a disclosure. `duplicate-org` and
+  // `org-undiscoverable` both name that field, so a dialog that stays folded
+  // shows a pristine form and no explanation of why the save failed.
+  for (const code of ['duplicate-org', 'org-undiscoverable']) {
+    const { tree, rerender } = await mountPage(async body => {
+      if (body.op === 'save') return { ok: false, error: code, field: 'org', accounts: ACCOUNTS }
+      return hostStub()(body)
+    })
+    press(button(tree, '添加账号'))
+    const dialog = byRole(await rerender(), 'dialog')
+    const tokenInput = elementsOf(dialog).find(element => element.props.type === 'password')
+    type(tokenInput, 'harness-token-123456')
+    const typed = await rerender()
+    elementsOf(typed).find(element => element.type === 'form').props.onSubmit({ preventDefault() {} })
+    await new Promise(resolve => setImmediate(resolve))
+    const next = byRole(await rerender(), 'dialog')
+    const text = textOf(next).join(' ')
+    // The organization input is now on screen, and it carries the message.
+    const orgInput = elementsOf(next).find(element => element.props.id === 'dsh-cbn-credits-field-org')
+    assert.ok(orgInput, `${code}: the organization field stayed folded away`)
+    assert.equal(orgInput.props['aria-invalid'], 'true', code)
+    const described = orgInput.props['aria-describedby']
+    assert.ok(described, `${code}: the field names no message`)
+    const message = elementsOf(next).find(element => element.props.id === described)
+    assert.ok(message, `${code}: the described message is not rendered`)
+    assert.doesNotMatch(text, /操作失败/, `${code}: fell back to the generic line`)
+  }
+})
+
+test('a card the Host returned no result for offers a retry instead of reading forever', async () => {
+  // Two accounts, one result: the second card used to sit on 读取中… for as long
+  // as the page was open, because "the read settled without this account" and
+  // "this account is being read" were the same string.
+  const { tree } = await mountPage(hostStub({
+    accounts: [{ org: 'ExampleOrg', hasToken: true }, { org: 'OrphanOrg', hasToken: true }],
+    results: [RESULTS[0]],
+  }))
+  const orphan = cardOf(tree, 'OrphanOrg')
+  assert.ok(orphan, 'the account with no result has no card')
+  const text = textOf(orphan).join(' ')
+  assert.doesNotMatch(text, /读取中/, `a settled read still says it is reading: ${text}`)
+  assert.ok(button(orphan, '重试'), 'the card offers no way to read it again')
+  assert.match(text, /意外|无法/, text)
+})
+
+/* ------------------------------------------------- the share column is a column */
+
+test('every share column is one width, whatever the reading is', async () => {
+  // The percentage column sits beside the bar, so a column that grows with its
+  // content shifts that card's track and breaks the alignment the cards are read
+  // as. The CSS declares the width; this pins the range of readings the page is
+  // expected to hold, so a future reading longer than that is a test failure
+  // rather than a silently misaligned page.
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const rule = source.slice(source.indexOf('.cbcr-barPct {'), source.indexOf('}', source.indexOf('.cbcr-barPct {')))
+  assert.match(rule, /width:\s*\d+ch/, `the column has no fixed width: ${rule}`)
+  assert.doesNotMatch(rule, /min-width/, 'a minimum lets one card widen its own column')
+  const declared = Number(rule.match(/width:\s*(\d+)ch/)[1])
+  // `1235.0%` is the longest reading this ever draws in practice: four digits, a
+  // decimal, the separator and the sign. 8ch holds it with room for the glyphs.
+  const longest = '1235.0%'.length
+  assert.ok(declared >= longest, `the column is ${declared}ch but the longest reading is ${longest} glyphs`)
 })

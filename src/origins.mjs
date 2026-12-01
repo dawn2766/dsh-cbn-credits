@@ -36,5 +36,7 @@ export function isOrigin(value) {
   if (url.protocol === 'https:') return true
   if (url.protocol !== 'http:') return false
   const host = url.hostname.toLowerCase()
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+  // `URL` reports an IPv6 literal with its brackets, so `[::1]` is the only
+  // spelling this ever sees; the bare form is kept out rather than written.
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
 }

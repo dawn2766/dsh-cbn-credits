@@ -410,15 +410,42 @@ test('normalizePool reduces a pasted API root to the relay origin', () => {
 test('normalizePool refuses an address it would have to guess about', () => {
   for (const baseUrl of ['', '   ', 'relay.example.com', 'ftp://a.example', 'http://a.example',
     'https://a.example/deeper/path', 'https://a.example?x=1']) {
-    assert.throws(() => normalizePool({ baseUrl, key: 'sk-abc12345' }), /base-url/, baseUrl)
+    // The code is the page's vocabulary, not an internal one: `errPoolUrlInvalid`
+    // and the `baseUrl` field are what the dialog can actually render.
+    assert.throws(() => normalizePool({ baseUrl, key: 'sk-abc12345' }), (error) => {
+      assert.ok(/^pool-url-(required|invalid)$/.test(error.code), `${baseUrl}: ${error.code}`)
+      assert.equal(error.field, 'baseUrl')
+      return true
+    }, baseUrl)
   }
 })
 
 test('normalizePool refuses a missing or unusable key', () => {
-  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: '' }), /key-required/)
-  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: 'short' }), /key-invalid/)
-  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: 'sk-has space' }), /key-invalid/)
-  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: `sk-${'a'.repeat(600)}` }), /key-invalid/)
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: '' }), (error) => {
+    assert.equal(error.code, 'pool-key-required')
+    assert.equal(error.field, 'key')
+    return true
+  })
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: 'short' }), /pool-key-invalid/)
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: 'sk-has space' }), /pool-key-invalid/)
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: `sk-${'a'.repeat(600)}` }), /pool-key-invalid/)
+})
+
+test('normalizePool keeps the stored key when the field is left blank', () => {
+  // The browser never receives the key, so an address-only edit has nothing to
+  // re-type; blank means "keep it", exactly as the dialog's hint says.
+  const stored = { baseUrl: 'https://old.example.com', key: 'sk-stored-key' }
+  const document = normalizePool({ baseUrl: 'https://new.example.com', key: '' }, stored)
+  assert.deepEqual(document, { baseUrl: 'https://new.example.com', key: 'sk-stored-key' })
+  // Re-typing one still replaces it.
+  assert.deepEqual(
+    normalizePool({ baseUrl: 'https://new.example.com', key: 'sk-brand-new' }, stored),
+    { baseUrl: 'https://new.example.com', key: 'sk-brand-new' })
+})
+
+test('normalizePool still requires a key when none is stored', () => {
+  assert.throws(() => normalizePool({ baseUrl: 'https://a.example', key: '' }, { baseUrl: '', key: '' }),
+    /pool-key-required/)
 })
 
 test('isConfigured needs both coordinates', () => {

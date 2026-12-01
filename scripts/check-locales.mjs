@@ -6,6 +6,12 @@
  * type checker catches in a plain-JavaScript bundle, so this reads both
  * literals out of the source and compares them.
  *
+ * The literal is found by brace depth rather than by searching for a closing
+ * `}` line: a translation may itself contain a brace, and a check that breaks on
+ * one would either report a false failure or — worse — silently compare a
+ * truncated dictionary. Quoted strings are skipped while counting, so a brace or
+ * an escaped quote inside a sentence is just text.
+ *
  * @module dsh-cbn-credits/scripts/check-locales
  */
 
@@ -14,28 +20,60 @@ import { readFileSync } from 'node:fs'
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
 /**
- * Extract one dictionary literal.
+ * The body of one object literal, from its opening brace to its matching close.
+ * @param {number} openIndex - index of the opening `{`.
+ * @returns {{ body: string, end: number }} the body between the braces, and the index of the closing brace.
+ * @throws {Error} when the literal never closes.
+ */
+function braces(openIndex) {
+  let depth = 0
+  for (let index = openIndex; index < source.length; index += 1) {
+    const char = source[index]
+    if (char === '"' || char === "'" || char === '`') {
+      // Skip the whole string, honouring backslash escapes.
+      for (index += 1; index < source.length; index += 1) {
+        if (source[index] === '\\') { index += 1; continue }
+        if (source[index] === char) break
+      }
+      continue
+    }
+    if (char === '{') depth += 1
+    else if (char === '}') {
+      depth -= 1
+      if (depth === 0) return { body: source.slice(openIndex + 1, index), end: index }
+    }
+  }
+  throw new Error('dictionary literal never closes')
+}
+
+/**
+ * Extract one dictionary literal's keys.
  * @param {string} name - binding name (`zh` or `en`).
- * @returns {string[]} the keys it defines.
+ * @returns {string[]} the keys it defines, in source order.
  */
 function keysOf(name) {
   const start = source.indexOf(`const ${name} = {`)
   if (start < 0) throw new Error(`dictionary ${name} not found`)
-  // The closing brace is the first line that is exactly `}` or `    }` after start.
-  const end = source.indexOf('\n    }', start)
-  if (end < 0) throw new Error(`dictionary ${name} is not closed`)
-  const body = source.slice(source.indexOf('{', start) + 1, end)
+  const { body } = braces(source.indexOf('{', start))
+  // Keys sit at one indent level inside the literal; `\s*` accepts any width, so
+  // a reformat does not silently empty the check.
   const keys = []
-  for (const match of body.matchAll(/(?:^|\n)\s{6}([A-Za-z0-9_]+):/g)) keys.push(match[1])
+  for (const match of body.matchAll(/(?:^|\n)\s*([A-Za-z0-9_]+):/g)) keys.push(match[1])
   return keys
 }
 
 const zh = keysOf('zh')
 const en = keysOf('en')
+if (zh.length === 0 || en.length === 0) {
+  console.error('a dictionary parsed to zero keys; the check would pass vacuously')
+  process.exit(1)
+}
 
-const missingInEn = zh.filter(key => !en.includes(key))
-const missingInZh = en.filter(key => !zh.includes(key))
-const duplicates = zh.filter((key, index) => zh.indexOf(key) !== index)
+const zhSet = new Set(zh)
+const enSet = new Set(en)
+const missingInEn = zh.filter(key => !enSet.has(key))
+const missingInZh = en.filter(key => !zhSet.has(key))
+const duplicates = [...zhSet].filter(key => zh.filter(other => other === key).length > 1)
 
 let failed = false
 if (duplicates.length > 0) {

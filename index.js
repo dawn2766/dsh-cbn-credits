@@ -26,7 +26,8 @@ import { AccountError, sameOrg, validateAccount } from './src/accounts.mjs'
 import { isOrigin } from './src/origins.mjs'
 import { fetchPool, POOL_ERRORS, PoolError, updatePool } from './src/pool-client.mjs'
 import { isConfigured, normalizePool, PoolStore } from './src/pool.mjs'
-import { discoverOrgs, fetchQuota, QuotaError, QUOTA_ERRORS } from './src/quota.mjs'
+import { discoverOrgs, fetchQuota, QuotaError, QUOTA_ERRORS, UPSTREAM_TIMEOUT_MS } from './src/quota.mjs'
+import { credentialsOf } from './src/seam.mjs'
 import { AccountStore } from './src/store.mjs'
 
 export const name = 'dsh-cbn-credits'
@@ -42,10 +43,19 @@ const DEFAULT_BASE = 'https://api.cnb.cool'
 const BODY_LIMIT = 16 * 1024
 
 /** Per-upstream read timeout, in milliseconds. */
-const TIMEOUT_MS = 15_000
+const TIMEOUT_MS = UPSTREAM_TIMEOUT_MS
 
 /** Largest number of accounts in one document. */
 const MAX_ACCOUNTS = 24
+
+/**
+ * How many accounts one read fetches at a time.
+ *
+ * Each account costs two upstream requests, so this caps the fan-out at eight
+ * sockets to one origin — enough to keep a full page load fast, small enough that
+ * the read cannot rate-limit itself.
+ */
+const READ_CONCURRENCY = 4
 
 /**
  * Read a bounded JSON request body.
@@ -172,32 +182,12 @@ function admitted(request, response, connection) {
  */
 export function apply(ctx, config) {
   const defaultBase = isOrigin(config?.base) ? config.base : DEFAULT_BASE
-  // `inject` covers the normal case; this guard covers a composition that mounts
-  // the row without a credential store. Reporting it once is better than a 500
-  // on every request, and the route answers with a stable code either way.
-  const credentialsOf = () => {
-    try {
-      return typeof ctx.get === 'function' ? ctx.get('credentials') : ctx.credentials
-    } catch {
-      return undefined
-    }
-  }
-  const credentials = credentialsOf()
-  if (credentials === undefined || typeof credentials.readRecord !== 'function') {
-    ctx.logger?.warn?.('[dsh-cbn-credits] no credential store is mounted; accounts cannot be read or saved')
-    ctx.inject(['webServer'], webCtx => {
-      webCtx.effect(() => webCtx.webServer.register({
-        kind: 'exact',
-        path: ROUTE,
-        handler: (request, response) => {
-          respond(response, 200, { ok: false, code: 'no-credentials' })
-        },
-      }), 'dsh-cbn-credits: unavailable route')
-    })
-    return
-  }
-  const store = new AccountStore({ ...ctx, credentials })
-  const pools = new PoolStore({ ...ctx, credentials })
+  // Both stores read the seam on every call, so one that activates after apply()
+  // becomes usable without a restart. `inject` below covers the normal case.
+  const store = new AccountStore(ctx)
+  const pools = new PoolStore(ctx)
+  /** The "no credential store" warning is said once, not once per request. */
+  let warnedNoCredentials = false
 
   /**
    * Read the pool's live state from the relay, given its stored coordinates.
@@ -206,7 +196,7 @@ export function apply(ctx, config) {
    * and which member is spending credits now — so the page never caches either.
    * A transport or auth failure is reported as a stable code, and the stored
    * coordinates still come back so the operator can fix them.
-   * @param {import('./src/pool.mjs').readPool extends never ? never : {baseUrl: string, key: string}} document - stored coordinates.
+   * @param {{baseUrl: string, key: string}} document - stored coordinates.
    * @returns {Promise<Record<string, unknown>>} the response body.
    */
   const poolState = async document => {
@@ -248,17 +238,24 @@ export function apply(ctx, config) {
       return poolState(document)
     }
     if (action === 'save') {
-      let next
+      // The document is composed inside the write, not before it: blank means
+      // "keep the stored key", and the stored key has to be read at the moment
+      // of the write or a concurrent rotation would be reverted.
+      let refused
       try {
-        next = normalizePool(input)
+        const written = await pools.update(current => normalizePool(input, current))
+        return { ok: true, ...(await poolState(written)) }
       } catch (error) {
-        return { ok: false, error: error.code, field: error.field, pool: PoolStore.publicState(document) }
+        if (typeof error?.code === 'string' && error.code.startsWith('pool-')) {
+          refused = { ok: false, error: error.code, field: error.field, pool: PoolStore.publicState(document) }
+        } else {
+          throw error
+        }
       }
-      const written = await pools.write(next)
-      return { ok: true, ...(await poolState(written)) }
+      return refused
     }
     if (action === 'forget') {
-      const written = await pools.write({ baseUrl: '', key: '' })
+      const written = await pools.forget()
       return { ok: true, configured: false, pool: PoolStore.publicState(written) }
     }
     if (action === 'select' || action === 'order') {
@@ -304,6 +301,12 @@ export function apply(ctx, config) {
    * list and every quota reading together, so opening the page costs one round
    * trip instead of two. An account that fails carries its code and the others
    * still report.
+   *
+   * The fan-out is bounded: each account costs two upstream requests (quota and
+   * volume), so reading every account at once would open 2×24 sockets to one
+   * origin and could trip that origin's own rate limit — making the page report
+   * failures that are its own doing. The results keep the account order.
+   *
    * @param {{ org?: unknown }} input - optional organization to read alone.
    * @returns {Promise<Record<string, unknown>>} the response body.
    */
@@ -316,7 +319,8 @@ export function apply(ctx, config) {
       return { ok: false, error: 'account-not-found', ...publicState }
     }
     const base = document.base.length > 0 ? document.base : defaultBase
-    const results = await Promise.all(targets.map(async account => {
+    /** Read one account, turning every failure into a code the page can name. */
+    const readOne = async account => {
       if (account.token.length === 0) {
         return { org: account.org, ok: false, code: QUOTA_ERRORS.TOKEN_MISSING }
       }
@@ -326,18 +330,29 @@ export function apply(ctx, config) {
       } catch (error) {
         const quotaError = error instanceof QuotaError ? error : undefined
         // A transport failure carries the one detail that explains it
-        // (`ECONNREFUSED`, `ENOTFOUND`, …). The page only ever shows a stable
-        // code, so this is where that detail stays diagnosable.
-        if (quotaError?.detail !== undefined) {
-          ctx.logger?.warn?.(`[dsh-cbn-credits] ${account.org}: ${quotaError.code} (${quotaError.detail})`)
-        }
+        // (`ECONNREFUSED`, `ENOTFOUND`, …), and a refusal carries its code and
+        // no detail. Both are worth a line: the page only ever shows a stable
+        // code, so the log is the only place the cause survives.
+        const detail = quotaError?.detail === undefined ? '' : ` (${quotaError.detail})`
+        ctx.logger?.warn?.(`[dsh-cbn-credits] ${account.org}: ${quotaError?.code ?? QUOTA_ERRORS.NETWORK}${detail}`)
         return {
           org: account.org,
           ok: false,
           code: quotaError?.code ?? QUOTA_ERRORS.NETWORK,
         }
       }
-    }))
+    }
+    const results = new Array(targets.length)
+    let next = 0
+    /** One worker: take the next account until the list is exhausted. */
+    const worker = async () => {
+      while (next < targets.length) {
+        const index = next
+        next += 1
+        results[index] = await readOne(targets[index])
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, targets.length) }, worker))
     return { ok: true, readAt: Date.now(), results, ...publicState }
   }
 
@@ -393,21 +408,41 @@ export function apply(ctx, config) {
     }
 
     // One account per organization, matched case-insensitively: an edit that
-    // retypes the slug must not become a second row for the same allowance.
-    const taken = document.accounts.some(entry => sameOrg(entry.org, org) && entry.org !== existing?.org)
-    if (taken) return { ok: false, error: 'duplicate-org', field: 'org' }
-    if (existing === undefined && document.accounts.length >= MAX_ACCOUNTS) {
-      return { ok: false, error: 'too-many-accounts', limit: MAX_ACCOUNTS }
+    // retypes the slug must not become a second row for the same allowance. The
+    // check runs again inside the write, against the document the write will
+    // actually replace — the one read above is only a fast answer, and two
+    // concurrent adds must not both pass it.
+    const clash = current => {
+      if (current.accounts.some(entry => sameOrg(entry.org, org) && entry.org !== existing?.org)) {
+        return { ok: false, error: 'duplicate-org', field: 'org' }
+      }
+      if (existing === undefined && current.accounts.length >= MAX_ACCOUNTS) {
+        return { ok: false, error: 'too-many-accounts', limit: MAX_ACCOUNTS }
+      }
+      return undefined
     }
+    const early = clash(document)
+    if (early !== undefined) return early
     // The list is re-read inside the write, so the replaced row is identified by
     // its organization — the only identity an account has — and not by object.
     const previous = existing?.org
-    const written = await store.update(current => ({
-      ...current,
-      accounts: current.accounts
-        .filter(entry => previous === undefined || !sameOrg(entry.org, previous))
-        .concat({ org, token }),
-    }))
+    let refusal
+    const written = await store.update(current => {
+      const refused = clash(current)
+      if (refused !== undefined) {
+        refusal = refused
+        // The write still has to produce a document; leaving it untouched makes
+        // the refusal a no-op on the stored record.
+        return current
+      }
+      return {
+        ...current,
+        accounts: current.accounts
+          .filter(entry => previous === undefined || !sameOrg(entry.org, previous))
+          .concat({ org, token }),
+      }
+    })
+    if (refusal !== undefined) return refusal
     return { ok: true, ...AccountStore.publicState(written, defaultBase), org }
   }
 
@@ -448,8 +483,18 @@ export function apply(ctx, config) {
     if (!admitted(request, response, connectionOf(ctx))) return
     const method = request.method ?? 'GET'
     if (method !== 'GET' && method !== 'POST') {
-      response.writeHead(405, { allow: 'GET, POST' })
-      response.end()
+      respond(response, 405, { ok: false, error: 'method-not-allowed' })
+      return
+    }
+    // Every operation needs the credential store, so refusal happens here rather
+    // than at apply() time: a Host whose provider activates a moment after this
+    // plugin must start working, not stay permanently unusable.
+    if (credentialsOf(ctx) === undefined) {
+      if (!warnedNoCredentials) {
+        warnedNoCredentials = true
+        ctx.logger?.warn?.('[dsh-cbn-credits] no credential store is mounted; accounts cannot be read or saved')
+      }
+      respond(response, 503, { ok: false, error: 'no-credentials' })
       return
     }
     let input
@@ -457,11 +502,18 @@ export function apply(ctx, config) {
       try {
         input = await readJsonBody(request)
       } catch (error) {
-        respond(response, error?.code === 'body-too-large' ? 413 : 400, { ok: false, error: 'bad-json' })
+        const tooLarge = error?.code === 'body-too-large'
+        respond(response, tooLarge ? 413 : 400, { ok: false, error: tooLarge ? 'body-too-large' : 'bad-json' })
         return
       }
     } else {
-      const url = new URL(request.url ?? ROUTE, 'http://localhost')
+      let url
+      try {
+        url = new URL(request.url ?? ROUTE, 'http://localhost')
+      } catch {
+        respond(response, 400, { ok: false, error: 'bad-json' })
+        return
+      }
       input = Object.fromEntries(url.searchParams.entries())
     }
     const operation = String(input?.op ?? '')
@@ -480,8 +532,11 @@ export function apply(ctx, config) {
     try {
       respond(response, 200, await run(input))
     } catch (error) {
+      // A store that names its own refusal keeps that code: the page has a
+      // sentence for it, and "internal" would only say something went wrong.
+      const code = error?.code === 'no-credentials' ? 'no-credentials' : 'internal'
       ctx.logger?.warn?.(`[dsh-cbn-credits] ${operation} failed: ${error?.message ?? 'unknown error'}`)
-      respond(response, 500, { ok: false, error: 'internal' })
+      respond(response, code === 'no-credentials' ? 503 : 500, { ok: false, error: code })
     }
   }
 

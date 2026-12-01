@@ -14,19 +14,10 @@
  */
 
 import { publicAccount, readAccountList } from './accounts.mjs'
-
-/** Credential-record scope: the plugin's own registered name. */
-const SCOPE = 'dsh-cbn-credits'
+import { credentialsOf, noCredentials, recordKeyFor } from './seam.mjs'
 
 /** Record id holding the account document. */
 const RECORD_ID = 'accounts'
-
-/**
- * Build the credential key for the document.
- * @param {(scope: string, id: string) => unknown} credentialKey - the seam's key brand.
- * @returns {unknown} the branded key.
- */
-const recordKey = credentialKey => credentialKey(SCOPE, RECORD_ID)
 
 /**
  * Read the document out of a stored record, tolerating anything malformed.
@@ -63,38 +54,47 @@ export class AccountStore {
   }
 
   /**
-   * Resolve the branded record key once, tolerating a seam without the brand
-   * helper (a bare `<scope>/<id>` string is all a provider needs).
+   * Resolve the branded record key once, from whichever seam is live.
    * @returns {unknown} the key.
    */
   keyFor() {
     if (this.key !== undefined) return this.key
-    const brand = this.ctx.credentials.credentialKey
-    this.key = typeof brand === 'function' ? recordKey(brand) : `${SCOPE}/${RECORD_ID}`
+    this.key = recordKeyFor(credentialsOf(this.ctx), RECORD_ID)
     return this.key
   }
 
   /**
    * @returns {Promise<{ base: string, accounts: Array<{ org: string, token: string }> }>} the current document.
+   * @throws {Error} carrying `code: 'no-credentials'` when no seam is mounted.
    */
   async read() {
-    const record = await this.ctx.credentials.readRecord(this.keyFor())
-    return readDocument(record)
+    const seam = credentialsOf(this.ctx)
+    if (seam === undefined) throw noCredentials()
+    return readDocument(await seam.readRecord(this.keyFor()))
   }
 
   /**
    * Apply one mutation under the seam's exclusive write path.
    * @param {(document: ReturnType<typeof readDocument>) => ReturnType<typeof readDocument>} mutate - pure document edit.
    * @returns {Promise<ReturnType<typeof readDocument>>} the document after the write.
+   * @throws {Error} carrying `code: 'no-credentials'` when no seam is mounted.
    */
   async update(mutate) {
-    const next = await this.ctx.credentials.modifyRecord(this.keyFor(), async current =>
+    const seam = credentialsOf(this.ctx)
+    if (seam === undefined) throw noCredentials()
+    const next = await seam.modifyRecord(this.keyFor(), async current =>
       ({ kind: 'grant', payload: mutate(readDocument(current)) }))
     return readDocument(next)
   }
 
   /**
    * The browser-safe view: accounts, each reduced to facts a page may hold.
+   *
+   * `base` is the effective API origin — the one the tokens are sent to. It is
+   * reported even though the page does not print it: it is the observable that
+   * proves the origin is chosen by configuration and not by a request, which is
+   * what the integration harness asserts.
+   *
    * @param {{ base: string, accounts: Array<{ org: string, token: string }> }} document - stored document.
    * @param {string} defaultBase - API origin used when the document names none.
    * @returns {{ base: string, accounts: Array<{ org: string, hasToken: boolean }> }} the redacted state.

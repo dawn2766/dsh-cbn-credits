@@ -17,9 +17,7 @@
  */
 
 import { ORIGIN_MAX, isOrigin } from './origins.mjs'
-
-/** Credential-record scope: the plugin's own registered name. */
-const SCOPE = 'dsh-cbn-credits'
+import { credentialsOf, noCredentials, recordKeyFor } from './seam.mjs'
 
 /** Record id holding the pool coordinates. */
 const RECORD_ID = 'pool'
@@ -65,55 +63,76 @@ export function isConfigured(document) {
   return document.baseUrl.length > 0 && document.key.length > 0
 }
 
+/** One validation failure carrying a stable code and the field it names. */
+function refuse(code, field) {
+  return Object.assign(new Error(code), { code, field })
+}
+
 /**
- * Normalize one submitted field set, or explain why it is unusable.
- *
- * `baseUrl` is reduced to its API root: the relay serves `/pool/state` beside
- * `/v1/...`, so a pasted `https://host/v1` and a pasted `https://host` must mean
- * the same pool rather than two that each look broken.
- *
- * @param {Record<string, unknown>} input - submitted fields.
- * @returns {{baseUrl: string, key: string}} the normalized document.
- * @throws {Error} carrying `code` when a field is invalid.
+ * Check one system key, or explain why it cannot be sent.
+ * @param {string} key - the candidate key, already trimmed.
+ * @returns {string} the key.
+ * @throws {Error} carrying `pool-key-required` / `pool-key-invalid`.
  */
-export function normalizePool(input) {
-  const rawUrl = typeof input?.baseUrl === 'string' ? input.baseUrl.trim() : ''
-  const rawKey = typeof input?.key === 'string' ? input.key.trim() : ''
-  if (rawUrl.length === 0) {
-    throw Object.assign(new Error('base-url-required'), { code: 'base-url-required', field: 'baseUrl' })
-  }
-  if (rawUrl.length > ORIGIN_MAX) {
-    throw Object.assign(new Error('base-url-invalid'), { code: 'base-url-invalid', field: 'baseUrl' })
-  }
+function validKey(key) {
+  if (key.length === 0) throw refuse('pool-key-required', 'key')
+  if (key.length < KEY_MIN || key.length > KEY_MAX) throw refuse('pool-key-invalid', 'key')
+  // The relay's own keys are header-safe by construction; refuse anything that
+  // cannot be sent as a Bearer token rather than failing at request time.
+  if (!/^[\x21-\x7e]+$/.test(key)) throw refuse('pool-key-invalid', 'key')
+  return key
+}
+
+/**
+ * Reduce one submitted address to the relay origin, or explain why it is unusable.
+ *
+ * The relay serves `/pool/state` beside `/v1/...`, so a pasted `https://host/v1`
+ * and a pasted `https://host` must mean the same pool rather than two that each
+ * look broken.
+ * @param {unknown} input - the submitted `baseUrl`.
+ * @returns {string} the origin, without a trailing slash.
+ * @throws {Error} carrying `pool-url-required` / `pool-url-invalid`.
+ */
+function validBaseUrl(input) {
+  const raw = typeof input === 'string' ? input.trim() : ''
+  if (raw.length === 0) throw refuse('pool-url-required', 'baseUrl')
+  if (raw.length > ORIGIN_MAX) throw refuse('pool-url-invalid', 'baseUrl')
   let url
   try {
-    url = new URL(rawUrl)
+    url = new URL(raw)
   } catch {
-    throw Object.assign(new Error('base-url-invalid'), { code: 'base-url-invalid', field: 'baseUrl' })
+    throw refuse('pool-url-invalid', 'baseUrl')
   }
   const trimmedPath = url.pathname.replace(/\/+$/, '')
   if (trimmedPath === '/v1') url.pathname = ''
   else if (trimmedPath !== '') {
     // A relay base is an origin (optionally with /v1); anything deeper is a typo
     // or a different service, and guessing would send the key somewhere else.
-    throw Object.assign(new Error('base-url-invalid'), { code: 'base-url-invalid', field: 'baseUrl' })
+    throw refuse('pool-url-invalid', 'baseUrl')
   }
   const baseUrl = url.toString().replace(/\/+$/, '')
-  if (!isOrigin(baseUrl)) {
-    throw Object.assign(new Error('base-url-invalid'), { code: 'base-url-invalid', field: 'baseUrl' })
-  }
-  if (rawKey.length === 0) {
-    throw Object.assign(new Error('key-required'), { code: 'key-required', field: 'key' })
-  }
-  if (rawKey.length < KEY_MIN || rawKey.length > KEY_MAX) {
-    throw Object.assign(new Error('key-invalid'), { code: 'key-invalid', field: 'key' })
-  }
-  // The relay's own keys are header-safe by construction; refuse anything that
-  // cannot be sent as a Bearer token rather than failing at request time.
-  if (!/^[\x21-\x7e]+$/.test(rawKey)) {
-    throw Object.assign(new Error('key-invalid'), { code: 'key-invalid', field: 'key' })
-  }
-  return { baseUrl, key: rawKey }
+  if (!isOrigin(baseUrl)) throw refuse('pool-url-invalid', 'baseUrl')
+  return baseUrl
+}
+
+/**
+ * Normalize one submitted field set, or explain why it is unusable.
+ *
+ * A blank key means "keep the one already stored": the browser never receives
+ * the key, so an edit that only changes the address has nothing to re-type.
+ * When no key is stored the field is genuinely required.
+ *
+ * @param {Record<string, unknown>} input - submitted fields.
+ * @param {{baseUrl?: string, key?: string}} [stored] - the document being replaced.
+ * @returns {{baseUrl: string, key: string}} the normalized document.
+ * @throws {Error} carrying `code` and `field` when a field is invalid.
+ */
+export function normalizePool(input, stored = empty()) {
+  const baseUrl = validBaseUrl(input?.baseUrl)
+  const rawKey = typeof input?.key === 'string' ? input.key.trim() : ''
+  // The stored key is re-validated rather than trusted: a hand-edited record
+  // must not become an unsendable Authorization header.
+  return { baseUrl, key: validKey(rawKey.length > 0 ? rawKey : stored.key) }
 }
 
 /**
@@ -130,34 +149,54 @@ export class PoolStore {
   }
 
   /**
-   * Resolve the branded record key once, tolerating a seam without the brand helper.
+   * Resolve the branded record key once, from whichever seam is live.
    * @returns {unknown} the key.
    */
   keyFor() {
     if (this.key !== undefined) return this.key
-    const brand = this.ctx.credentials.credentialKey
-    this.key = typeof brand === 'function' ? brand(SCOPE, RECORD_ID) : `${SCOPE}/${RECORD_ID}`
+    this.key = recordKeyFor(credentialsOf(this.ctx), RECORD_ID)
     return this.key
   }
 
   /**
    * @returns {Promise<{baseUrl: string, key: string}>} the stored document.
+   * @throws {Error} carrying `code: 'no-credentials'` when no seam is mounted.
    */
   async read() {
-    return readPool(await this.ctx.credentials.readRecord(this.keyFor()))
+    const seam = credentialsOf(this.ctx)
+    if (seam === undefined) throw noCredentials()
+    return readPool(await seam.readRecord(this.keyFor()))
   }
 
   /**
    * Replace the document under the seam's exclusive write path.
-   * @param {{baseUrl: string, key: string}} document - the next document.
+   *
+   * The document is computed *inside* the write from the record the write will
+   * replace: an address-only edit keeps the key (see {@link normalizePool}), and
+   * reading the stored key before the write would let a concurrent rotation be
+   * silently reverted.
+   *
+   * @param {(current: {baseUrl: string, key: string}) => {baseUrl: string, key: string}} compute -
+   *   the next document, given the stored one.
    * @returns {Promise<{baseUrl: string, key: string}>} the document after the write.
+   * @throws {Error} carrying `code: 'no-credentials'` when no seam is mounted.
    */
-  async write(document) {
-    const next = await this.ctx.credentials.modifyRecord(this.keyFor(), async () => ({
-      kind: 'grant',
-      payload: { baseUrl: document.baseUrl, key: document.key },
-    }))
+  async update(compute) {
+    const seam = credentialsOf(this.ctx)
+    if (seam === undefined) throw noCredentials()
+    const next = await seam.modifyRecord(this.keyFor(), async current => {
+      const document = compute(readPool(current))
+      return { kind: 'grant', payload: { baseUrl: document.baseUrl, key: document.key } }
+    })
     return readPool(next)
+  }
+
+  /**
+   * Forget both coordinates.
+   * @returns {Promise<{baseUrl: string, key: string}>} the empty document.
+   */
+  forget() {
+    return this.update(() => ({ baseUrl: '', key: '' }))
   }
 
   /**

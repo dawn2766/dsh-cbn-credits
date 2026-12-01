@@ -14,6 +14,14 @@
 export const CNB_API_BASE = 'https://api.cnb.cool'
 
 /**
+ * Default per-upstream timeout, in milliseconds.
+ *
+ * One number for every CNB read: the charge pair, the organization list, and the
+ * relay pool, which is read from the same network under the same expectation.
+ */
+export const UPSTREAM_TIMEOUT_MS = 15_000
+
+/**
  * Stable failure codes. The Host returns one of these and the page localizes
  * it, so an English reader never meets a Chinese sentence and the wording can
  * change without a Host edit.
@@ -47,6 +55,55 @@ export class QuotaError extends Error {
 }
 
 /**
+ * Read one JSON document from CNB, mapping every failure to a stable code.
+ *
+ * Both subjects here — a charge sub-resource and the organization list — differ
+ * only in what a 404 means: a missing allowance is `not-found`, while a missing
+ * `/user/groups` route is just an HTTP error. That difference is a parameter so
+ * the one policed place stays explicit rather than being duplicated.
+ *
+ * @param {string} url - absolute URL, already encoded.
+ * @param {{
+ *   token: string,
+ *   timeoutMs: number,
+ *   fetchImpl: typeof fetch,
+ *   notFound?: string,
+ *   label: string,
+ * }} options - the request policy.
+ * @returns {Promise<unknown>} the parsed JSON body.
+ * @throws {QuotaError} with a stable `code`.
+ */
+async function requestJson(url, { token, timeoutMs, fetchImpl, notFound, label }) {
+  let response
+  try {
+    response = await fetchImpl(url, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+      // Never follow a redirect: the token travels in the header, and a redirect
+      // is the one way an origin could hand this request to another host.
+      redirect: 'error',
+    })
+  } catch (error) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+    throw new QuotaError(
+      `${label}: ${timedOut ? 'timeout' : 'transport failure'}`,
+      { code: timedOut ? QUOTA_ERRORS.TIMEOUT : QUOTA_ERRORS.NETWORK, detail: transportDetail(error) },
+    )
+  }
+  if (!response.ok) {
+    const code = response.status === 401 || response.status === 403
+      ? QUOTA_ERRORS.FORBIDDEN
+      : response.status === 404 && notFound !== undefined ? notFound : QUOTA_ERRORS.HTTP
+    throw new QuotaError(`${label}: HTTP ${response.status}`, { code, status: response.status })
+  }
+  try {
+    return await response.json()
+  } catch {
+    throw new QuotaError(`${label}: unparseable body`, { code: QUOTA_ERRORS.BAD_BODY })
+  }
+}
+
+/**
  * Read one charge sub-resource.
  * @param {string} base - API origin.
  * @param {string} org - organization slug.
@@ -57,32 +114,9 @@ export class QuotaError extends Error {
  * @returns {Promise<Record<string, unknown>>} the parsed JSON object.
  */
 async function readCharge(base, org, token, kind, timeoutMs, fetchImpl) {
-  const url = `${base}/${encodeURIComponent(org)}/-/charge/${kind}`
-  let response
-  try {
-    response = await fetchImpl(url, {
-      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
-  } catch (error) {
-    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError'
-    throw new QuotaError(
-      `/${kind}: ${timedOut ? 'timeout' : 'transport failure'}`,
-      { code: timedOut ? QUOTA_ERRORS.TIMEOUT : QUOTA_ERRORS.NETWORK, detail: transportDetail(error) },
-    )
-  }
-  if (!response.ok) {
-    const code = response.status === 401 || response.status === 403
-      ? QUOTA_ERRORS.FORBIDDEN
-      : response.status === 404 ? QUOTA_ERRORS.NOT_FOUND : QUOTA_ERRORS.HTTP
-    throw new QuotaError(`/${kind}: HTTP ${response.status}`, { code, status: response.status })
-  }
-  let body
-  try {
-    body = await response.json()
-  } catch {
-    throw new QuotaError(`/${kind}: unparseable body`, { code: QUOTA_ERRORS.BAD_BODY })
-  }
+  const body = await requestJson(`${base}/${encodeURIComponent(org)}/-/charge/${kind}`, {
+    token, timeoutMs, fetchImpl, label: `/${kind}`, notFound: QUOTA_ERRORS.NOT_FOUND,
+  })
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     throw new QuotaError(`/${kind}: unexpected shape`, { code: QUOTA_ERRORS.BAD_BODY })
   }
@@ -101,11 +135,31 @@ function transportDetail(error) {
   return typeof message === 'string' ? message.slice(0, 80) : undefined
 }
 
+/**
+ * Coerce one raw charge field to a finite number, or 0.
+ *
+ * `Number(value) || 0` is not enough here: `Infinity` is truthy, and JSON.parse
+ * turns an out-of-range literal (`1e400`) into it. It would then reach
+ * `JSON.stringify`, become `null` on the wire, and the page would print a dash
+ * while silently destroying the "the three figures add up" identity. A boolean
+ * or an array coerces to a number too, so only a real finite number survives.
+ * @param {unknown} value - raw field.
+ * @returns {number} the finite value, or 0.
+ */
+function finite(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : 0
+  }
+  return 0
+}
+
 /** @param {unknown} value - raw milli-credit field. @returns {number} credits. */
-const credits = value => (Number(value) || 0) / 1000
+const credits = value => finite(value) / 1000
 
 /** @param {unknown} value - raw seconds field. @returns {number} core-hours. */
-const coreHours = value => (Number(value) || 0) / 3600
+const coreHours = value => finite(value) / 3600
 
 /**
  * One resource's two readings, folded into the whole.
@@ -212,7 +266,7 @@ function round(value) {
  * @returns {Promise<ReturnType<typeof normalize>>} the normalized snapshot.
  * @throws {QuotaError} with a stable `code` the page localizes.
  */
-export async function fetchQuota({ org, token, base = CNB_API_BASE, timeoutMs = 15_000, fetchImpl = globalThis.fetch }) {
+export async function fetchQuota({ org, token, base = CNB_API_BASE, timeoutMs = UPSTREAM_TIMEOUT_MS, fetchImpl = globalThis.fetch }) {
   if (typeof org !== 'string' || org.length === 0) {
     throw new QuotaError('org is empty', { code: QUOTA_ERRORS.ORG_MISSING })
   }
@@ -246,37 +300,14 @@ export async function fetchQuota({ org, token, base = CNB_API_BASE, timeoutMs = 
  * @returns {Promise<Array<{ name: string, path: string }>>} the visible orgs, ordered by name.
  * @throws {QuotaError} with a stable `code`.
  */
-export async function discoverOrgs({ token, base = CNB_API_BASE, timeoutMs = 15_000, fetchImpl = globalThis.fetch }) {
+export async function discoverOrgs({ token, base = CNB_API_BASE, timeoutMs = UPSTREAM_TIMEOUT_MS, fetchImpl = globalThis.fetch }) {
   if (typeof token !== 'string' || token.length === 0) {
     throw new QuotaError('token is empty', { code: QUOTA_ERRORS.TOKEN_MISSING })
   }
   if (typeof fetchImpl !== 'function') throw new QuotaError('no fetch', { code: QUOTA_ERRORS.NO_FETCH })
-  const url = `${base}/user/groups`
-  let response
-  try {
-    response = await fetchImpl(url, {
-      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
-  } catch (error) {
-    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError'
-    throw new QuotaError(
-      `/user/groups: ${timedOut ? 'timeout' : 'transport failure'}`,
-      { code: timedOut ? QUOTA_ERRORS.TIMEOUT : QUOTA_ERRORS.NETWORK, detail: transportDetail(error) },
-    )
-  }
-  if (!response.ok) {
-    const code = response.status === 401 || response.status === 403
-      ? QUOTA_ERRORS.FORBIDDEN
-      : QUOTA_ERRORS.HTTP
-    throw new QuotaError(`/user/groups: HTTP ${response.status}`, { code, status: response.status })
-  }
-  let body
-  try {
-    body = await response.json()
-  } catch {
-    throw new QuotaError('/user/groups: unparseable body', { code: QUOTA_ERRORS.BAD_BODY })
-  }
+  const body = await requestJson(`${base}/user/groups`, {
+    token, timeoutMs, fetchImpl, label: '/user/groups',
+  })
   if (!Array.isArray(body)) throw new QuotaError('/user/groups: unexpected shape', { code: QUOTA_ERRORS.BAD_BODY })
   const groups = []
   const seen = new Set()

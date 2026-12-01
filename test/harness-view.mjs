@@ -41,6 +41,19 @@ export function makeRuntime() {
   }
 
   /**
+   * Whether one dependency list differs from another.
+   * @param {unknown[]} [previous] - deps from the earlier render.
+   * @param {unknown[]} [next] - deps from this render.
+   * @returns {boolean} whether the hook must recompute.
+   */
+  function changed(previous, next) {
+    // An omitted list means "every render", exactly as in React.
+    if (previous === undefined || next === undefined) return true
+    if (previous.length !== next.length) return true
+    return previous.some((value, position) => !Object.is(value, next[position]))
+  }
+
+  /**
    * Register an effect, remembering it only when its dependencies changed.
    * @param {() => unknown} callback - effect body.
    * @param {unknown[]} [deps] - dependency list.
@@ -49,12 +62,7 @@ export function makeRuntime() {
     const index = nextSlot()
     const id = `${active.path}#${index}`
     const previous = effects.get(id)
-    const unchanged = previous !== undefined
-      && previous.deps !== undefined
-      && deps !== undefined
-      && previous.deps.length === deps.length
-      && previous.deps.every((value, position) => Object.is(value, deps[position]))
-    if (unchanged) return
+    if (previous !== undefined && !changed(previous.deps, deps)) return
     effects.set(id, { deps, run: callback })
     scheduled.push(id)
   }
@@ -85,14 +93,23 @@ export function makeRuntime() {
     },
     useEffect: remember,
     useLayoutEffect: remember,
-    useCallback(callback) {
+    // Deps are compared here for the same reason React does: a stale closure is
+    // a real bug, and a harness that hands back the first closure forever cannot
+    // show it. An effect whose deps never change also never re-runs, so getting
+    // this wrong hides whole classes of defect rather than failing loudly.
+    useCallback(callback, deps) {
       const index = nextSlot()
-      if (!(index in active.slots)) active.slots[index] = callback
-      return active.slots[index]
+      if (!(index in active.slots) || changed(active.slots[index].deps, deps)) {
+        active.slots[index] = { deps, value: callback }
+      }
+      return active.slots[index].value
     },
-    useMemo(factory) {
-      nextSlot()
-      return factory()
+    useMemo(factory, deps) {
+      const index = nextSlot()
+      if (!(index in active.slots) || changed(active.slots[index].deps, deps)) {
+        active.slots[index] = { deps, value: factory() }
+      }
+      return active.slots[index].value
     },
     useId() {
       const index = nextSlot()
@@ -220,7 +237,13 @@ export async function loadBundle(respond) {
     const request = JSON.parse(init.body)
     calls.push(request)
     const payload = await respond(request)
-    return { ok: true, json: async () => payload }
+    // A stub answers a body, which the harness delivers as a 200. A stub that
+    // needs to model a refusal answers `{ status, body }` instead, so the page's
+    // own reading of a non-2xx answer is exercised rather than assumed.
+    if (payload !== null && typeof payload === 'object' && typeof payload.status === 'number') {
+      return { ok: false, status: payload.status, json: async () => payload.body }
+    }
+    return { ok: true, status: 200, json: async () => payload }
   }
 
   const runtime = makeRuntime()

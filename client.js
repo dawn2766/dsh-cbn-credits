@@ -24,6 +24,14 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-cbn-credits'
     /** Host route the page calls. Absolute, so a mount prefix cannot move it. */
     const ROUTE = '/__dsh-cbn-credits/api'
+    /**
+     * How long the page waits for the Host, in milliseconds.
+     *
+     * Comfortably above the Host's own upstream budget (15s per request), so this
+     * only fires when the Host itself has stopped answering. Without it a hung
+     * read leaves Refresh disabled and the page stuck until a reload.
+     */
+    const CALL_TIMEOUT_MS = 25_000
     /** Settings section id; its nav row sits right after Account. */
     const SECTION_ID = 'dsh-cbn-credits'
     /** Organization grammar, mirroring the Host's admission rule. */
@@ -80,7 +88,7 @@ window.__ModuleLoader__.load({
       empty: '还没有添加 CBN 账号',
       emptyHint: '添加一个账号后，这里会显示它的 AI 积分已用量与总量。',
       loadFailedTitle: '无法读取账号列表',
-      loadFailedHint: '本机服务没有响应，已保存的账号不受影响。',
+      loadFailedHint: '已保存的账号不受影响。',
       retry: '重试',
       asOf: '读取于',
       errNetwork: '无法连接本机服务',
@@ -98,9 +106,13 @@ window.__ModuleLoader__.load({
       errTooMany: '最多支持 {limit} 个账号',
       errAccountNotFound: '账号不存在，请刷新后重试',
       errOrgUndiscoverable: '这个令牌看不到任何组织，请展开「手动指定组织」自己填一个',
-      errNoCredentials: '本机没有可用的凭据库，无法保存账号',
+      errNoCredentials: '本机没有可用的凭据库，账号无法读取或保存',
       errBusy: '本机服务正在启动或繁忙，请稍后重试',
       errTooLarge: '提交的内容过大',
+      errMethod: '本机服务拒绝了这个请求方式',
+      errUnknownOperation: '本机服务不认识这个操作，插件版本可能不一致',
+      errBadJson: '请求内容无法解析，请刷新后重试',
+      errAdmission: '本机服务还没准备好接收请求，请稍后重试',
       errGeneric: '操作失败，请重试',
       poolTitle: 'CBN 调用链路',
       poolNotSet: '还没有导入系统级 API Key',
@@ -195,7 +207,7 @@ window.__ModuleLoader__.load({
       empty: 'No CBN account yet',
       emptyHint: 'Add an account and its AI credit usage and allowance appear here.',
       loadFailedTitle: 'Could not read the account list',
-      loadFailedHint: 'The local service did not answer. Saved accounts are unaffected.',
+      loadFailedHint: 'Saved accounts are unaffected.',
       retry: 'Retry',
       asOf: 'Read at',
       errNetwork: 'Could not reach the local service',
@@ -213,9 +225,13 @@ window.__ModuleLoader__.load({
       errTooMany: 'At most {limit} accounts',
       errAccountNotFound: 'No such account — refresh and try again',
       errOrgUndiscoverable: 'This token sees no organization; open "Enter the organization" and type it',
-      errNoCredentials: 'This machine has no credential store, so accounts cannot be saved',
+      errNoCredentials: 'This machine has no credential store, so accounts cannot be read or saved',
       errBusy: 'The local service is starting or busy. Try again in a moment.',
       errTooLarge: 'The submitted data is too large',
+      errMethod: 'The local service refused that request method',
+      errUnknownOperation: 'The local service does not know that operation; the plugin versions may differ',
+      errBadJson: 'The request could not be parsed. Reload and try again.',
+      errAdmission: 'The local service is not ready for requests yet. Try again in a moment.',
       errGeneric: 'The operation did not complete. Please try again.',
       poolTitle: 'CBN call chain',
       poolNotSet: 'No system key imported yet',
@@ -313,7 +329,23 @@ window.__ModuleLoader__.load({
 .cbcr-bar { display: flex; align-items: center; gap: 8px; }
 .cbcr-barLabel { flex: none; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-bar .cbcr-meter { flex: 1 1 auto; }
-.cbcr-barPct { flex: none; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
+/* The share is a fixed-width column so the bar ends on the same x on every card:
+   without it a card printing 9.9% and one printing 100.0% end their bars a glyph
+   apart, and the stack of cards stops reading as a column. It is a width, not a
+   minimum: the reading this has to hold is up to four digits and a decimal
+   (1235.0%, seven glyphs), and a minimum would let that one card widen its own
+   column and re-narrow its track while its neighbours kept theirs. 8ch covers it
+   with the padding the separators need, and the number is right-aligned so it
+   stays against the bar. */
+.cbcr-barPct {
+  flex: none;
+  width: 8ch;
+  text-align: right;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
 .cbcr-summaryEmpty { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-summaryAsOf { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .cbcr-summaryHead .cbcr-summaryActions { margin-left: auto; }
@@ -362,7 +394,7 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-tertiary);
 }
 .cbcr-metaItem { display: inline-flex; align-items: baseline; gap: 4px; }
-.cbcr-metaLabel { color: var(--dsw-alias-label-tertiary); }
+/* Only the value lifts out of the caption grey; the label inherits it. */
 .cbcr-metaVal { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
 .cbcr-empty {
   display: flex;
@@ -564,7 +596,9 @@ window.__ModuleLoader__.load({
 @keyframes cbcr-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .cbcr-modalMask, .cbcr-modal { animation: none; }
-  .cbcr-meterFill, .cbcr-disclosure svg { transition: none; }
+  /* The bar's width and the drag-reorder feedback both animate; neither is
+     information the reading depends on, so both are motion a reader can skip. */
+  .cbcr-meterFill, .cbcr-disclosure svg, .cbcr-poolRow { transition: none; }
 }
 .cbcr-pool {
   display: flex;
@@ -740,6 +774,13 @@ window.__ModuleLoader__.load({
       'forbidden': 'errForbidden',
       'busy': 'errBusy',
       'too-large': 'errTooLarge',
+      // Transport-level refusals the route itself can answer with, before any
+      // operation runs: they used to render as "could not reach the service".
+      'method-not-allowed': 'errMethod',
+      'unknown-operation': 'errUnknownOperation',
+      'bad-json': 'errBadJson',
+      'body-too-large': 'errTooLarge',
+      'admission-unavailable': 'errAdmission',
       'not-found': 'errNotFound',
       'http': 'errHttp',
       'bad-body': 'errBadBody',
@@ -770,6 +811,7 @@ window.__ModuleLoader__.load({
       'pool-chain-required': 'errPoolChainRequired',
       'pool-account-required': 'errPoolAccountRequired',
       'pool-unknown-account': 'errPoolUnknownAccount',
+      'unknown-pool-action': 'errUnknownOperation',
     }
 
     /** Every failure the Host can report that names a form field. */
@@ -787,6 +829,13 @@ window.__ModuleLoader__.load({
 
     /**
      * Call the Host route.
+     *
+     * A non-2xx answer carries a verdict, not a transport failure: the Host
+     * reports `unknown-operation`, `bad-json` and friends with a status *and* a
+     * body, so the body is read before falling back to "unreachable". The call
+     * also has its own deadline — the Host fans out to CNB behind each read, and
+     * a control that waits forever would leave Refresh disabled until reload.
+     *
      * @param {{op: string, [key: string]: unknown}} body - operation and its input.
      * @returns {Promise<Record<string, any>>} the parsed response body, or a body carrying a code.
      */
@@ -798,17 +847,29 @@ window.__ModuleLoader__.load({
           headers: { 'content-type': 'application/json' },
           credentials: 'same-origin',
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         })
-      } catch {
+      } catch (error) {
+        const name = error?.name
+        if (name === 'TimeoutError' || name === 'AbortError') return { ok: false, code: 'timeout' }
         return { ok: false, code: 'network' }
       }
       if (!response.ok) {
-        // Distinguish a refused session from an unreachable Host: both used to
-        // render as "Could not reach the local service", which hid the real cause.
-        if (response.status === 401 || response.status === 403) return { ok: false, code: 'forbidden', status: response.status }
-        if (response.status === 503) return { ok: false, code: 'busy', status: response.status }
+        // The body, when there is one, is the Host's own verdict and outranks any
+        // inference from the status: 503 covers both "the fence did not admit me"
+        // and "there is no credential store", which are different sentences. Only
+        // a status whose meaning cannot be improved on the page — a refused
+        // session, an oversized body — is decided here without looking.
+        if (response.status === 401 || response.status === 403) {
+          return { ok: false, code: 'forbidden', status: response.status }
+        }
         if (response.status === 413) return { ok: false, code: 'too-large', status: response.status }
-        return { ok: false, code: 'network', status: response.status }
+        const verdict = await readVerdict(response)
+        // A 503 with no readable body is a proxy or a starting service, which is
+        // exactly what "busy" says; anything else is blamed on the network only
+        // after the body declined to explain it.
+        const fallback = response.status === 503 ? 'busy' : 'network'
+        return { ok: false, code: verdict ?? fallback, status: response.status }
       }
       try {
         const parsed = await response.json()
@@ -816,6 +877,22 @@ window.__ModuleLoader__.load({
         return parsed
       } catch {
         return { ok: false, code: 'network' }
+      }
+    }
+
+    /**
+     * The stable code in a non-2xx response body, when it carries one.
+     * @param {Response} response - the refusing response.
+     * @returns {Promise<string | undefined>} the code, or undefined when unreadable.
+     */
+    async function readVerdict(response) {
+      try {
+        const parsed = await response.json()
+        if (parsed === null || typeof parsed !== 'object') return undefined
+        const code = parsed.code ?? parsed.error
+        return typeof code === 'string' && code.length > 0 ? code : undefined
+      } catch {
+        return undefined
       }
     }
 
@@ -837,14 +914,42 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Coerce one share to a number this page can draw, whatever arrived.
+     *
+     * The share crosses the Host seam as JSON, so nothing here is guaranteed to
+     * be a number: a snapshot from an older build, or a relay that echoes a
+     * string, must still render a page rather than throw inside `toFixed`. A
+     * value that cannot be read as a number, or that is negative, reads as 0;
+     * a share above 100 is kept, because over-spending is real and the reading
+     * must say so.
+     * @param {unknown} value - the share that arrived.
+     * @returns {number} a finite, non-negative share.
+     */
+    function share(value) {
+      const number = Number(value)
+      return Number.isFinite(number) && number > 0 ? number : 0
+    }
+
+    /**
+     * The one place a share becomes text, so the bar's label, its accessible
+     * value and the figure beside it can never disagree.
+     * @param {number} percent - a share from {@link share}.
+     * @returns {string} the share to one decimal place, without the sign.
+     */
+    function shareText(percent) {
+      return share(percent).toFixed(1)
+    }
+
+    /**
      * The colour of the usage bar. This is the bar's fill only — the page names
      * no status in words, so a reading is reported, not judged.
      * @param {number} percent - the share actually used.
      * @returns {'ok' | 'warn' | 'danger'} the bar's tone.
      */
     function tone(percent) {
-      if (percent >= 85) return 'danger'
-      if (percent >= 60) return 'warn'
+      const value = share(percent)
+      if (value >= 85) return 'danger'
+      if (value >= 60) return 'warn'
       return 'ok'
     }
 
@@ -866,6 +971,13 @@ window.__ModuleLoader__.load({
 
     /**
      * The page's line for one Host error code.
+     *
+     * Some sentences are templates (`最多支持 {limit} 个账号`). A caller that
+     * forwards only the code — the account and pool forms do, because that is all
+     * a field error needs — would otherwise print the brace itself, so a
+     * template whose value is missing falls back to the generic line rather than
+     * showing a reader `{limit}`.
+     *
      * @param {(key: string) => string} t - translator.
      * @param {{ code?: string, error?: string, limit?: number } | undefined} body - failure body.
      * @returns {string} the localized sentence.
@@ -874,10 +986,62 @@ window.__ModuleLoader__.load({
       const code = body?.code ?? body?.error
       const key = code === undefined ? undefined : ERROR_KEYS[code]
       if (key === undefined) return t('errGeneric')
+      const line = t(key)
+      // Every template this can reach is filled from the failure body; anything
+      // still holding a brace is a sentence with no value for it, and a reader
+      // must never be shown the template itself.
+      if (!/\{\w+\}/.test(line)) return line
       if (key === 'errTooMany' && Number.isFinite(body?.limit)) {
-        return t('errTooMany').replace('{limit}', String(body.limit))
+        return line.replace('{limit}', String(body.limit))
       }
-      return t(key)
+      return t('errGeneric')
+    }
+
+    /**
+     * One labelled input with its hint and its own error line.
+     *
+     * Both editors ask for the same thing — a label, an input, a hint that gives
+     * way to an error — so the markup lives here once. What varies is only what
+     * the caller knows: the id prefix that scopes it, whether a value is
+     * required, and which message (if any) replaces the hint.
+     *
+     * @param {{
+     *   id: string,
+     *   label: string,
+     *   hint: string,
+     *   error?: string,
+     *   required?: boolean,
+     *   disabled?: boolean,
+     *   inputProps?: Record<string, unknown>,
+     * }} spec - the field.
+     * @returns {React.ReactElement} the field.
+     */
+    function Field({ id, label, hint, error, required, disabled, inputProps }) {
+      const hintId = `${id}-hint`
+      const errorId = `${id}-error`
+      const describedBy = error === undefined
+        ? (hint === '' ? undefined : hintId)
+        : errorId
+      return h('div', { className: 'cbcr-field' },
+        h('label', { className: 'cbcr-fieldLabel', htmlFor: id },
+          label,
+          required === true
+            ? h('span', { className: 'cbcr-fieldRequired', 'aria-hidden': 'true' }, '*')
+            : null,
+        ),
+        h('input', {
+          ...inputProps,
+          id,
+          className: 'cbcr-input',
+          disabled: disabled === true || inputProps?.disabled === true,
+          required: required === true,
+          'aria-invalid': error === undefined ? undefined : 'true',
+          'aria-describedby': describedBy,
+        }),
+        error !== undefined
+          ? h('p', { className: 'cbcr-fieldError', id: errorId }, error)
+          : (hint === '' ? null : h('p', { className: 'cbcr-hint', id: hintId }, hint)),
+      )
     }
 
     /** The chevron of a disclosure toggle. */
@@ -1022,14 +1186,22 @@ window.__ModuleLoader__.load({
     function AccountCard({ account, result, reading, busy, t, onEdit, onRemove, onRetry }) {
       const snapshot = result?.ok === true ? result.snapshot : undefined
       const credits = snapshot?.credits
-      const percent = credits?.percent ?? 0
-      const freeze = Number(credits?.freeze) || 0
       const failed = result !== undefined && result.ok !== true
+      // A card that is not reading and still has no reading is not "loading": the
+      // read it was waiting for has settled. Either the Host sent a snapshot with
+      // no credit section (an older build, a relay that dropped it) or it sent no
+      // result for this account at all. Both mean there is nothing to draw, and
+      // guessing zeroes would print a reading the account never had. The old
+      // branch printed 读取中… forever in this case, with no error and no way to
+      // try again.
+      const unreadable = !reading && (result === undefined || credits === undefined)
+      const percent = share(credits?.percent)
+      const freeze = Number(credits?.freeze) || 0
       return div('cbcr-card', { 'data-org': account.org },
         div('cbcr-cardHead', null,
           h('span', { className: 'cbcr-name', title: account.org }, account.org),
           div('cbcr-cardActions', null,
-            failed
+            failed || unreadable
               ? h('button', {
                   type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
                   disabled: busy, onClick: event => onRetry(account.org, event.currentTarget),
@@ -1046,10 +1218,14 @@ window.__ModuleLoader__.load({
           ),
         ),
         div('cbcr-cardBody', null,
+          // Only a reading that is actually in flight may say 读取中…; a read that
+          // has settled without this account's figures is a failure, not a wait.
           failed
             ? h('p', { className: 'cbcr-cardError', role: 'alert' }, errorText(t, result))
-            : snapshot === undefined
-              ? h('p', { className: 'cbcr-cardLoading' }, t(reading ? 'reading' : 'loading'))
+            : credits === undefined
+              ? (reading
+                  ? h('p', { className: 'cbcr-cardLoading' }, t('reading'))
+                  : h('p', { className: 'cbcr-cardError', role: 'alert' }, errorText(t, { code: 'bad-body' })))
               : [
                   // The allowance on one line: 已用 and 冻结 are the parts that
                   // are gone, 总额度 is the whole, and 剩余 sits at the far end
@@ -1087,26 +1263,29 @@ window.__ModuleLoader__.load({
                         h(Meter, {
                           percent,
                           label: `${account.org} ${t('credits')} ${t('actual')}`,
+                          hintId: `${NS}-actual-hint`,
                           t,
                         }),
                         h('span', { className: 'cbcr-barPct' },
-                          t('percent').replace('{value}', percent.toFixed(1))),
+                          t('percent').replace('{value}', shareText(percent))),
                       )
                     : null,
                   // 开发核时 and CI 核时 are separate allowances in separate
                   // units, so they never join the credit row. Both read the same
                   // way — actual against the whole — and each keeps its share
                   // beside it. Same label-then-value shape as the credit figures
-                  // so the eye scans one column of numbers down the card.
+                  // so the eye scans one column of numbers down the card. The
+                  // label is a bare text node: it inherits the line's caption
+                  // weight, so only the value needs a class to lift it.
                   div('cbcr-meta', { key: 'meta' },
                     h('span', { className: 'cbcr-metaItem' },
-                      h('span', { className: 'cbcr-metaLabel' }, t('dev')),
+                      t('dev'),
                       h('span', { className: 'cbcr-metaVal' },
-                        `${amount(snapshot.dev.actual)} / ${amount(snapshot.dev.total)}`),
+                        `${amount(snapshot.dev?.actual)} / ${amount(snapshot.dev?.total)}`),
                     ),
-                    snapshot.ci.total > 0
+                    Number(snapshot.ci?.total) > 0
                       ? h('span', { className: 'cbcr-metaItem' },
-                          h('span', { className: 'cbcr-metaLabel' }, t('ci')),
+                          t('ci'),
                           h('span', { className: 'cbcr-metaVal' },
                             `${amount(snapshot.ci.actual)} / ${amount(snapshot.ci.total)}`),
                         )
@@ -1121,24 +1300,37 @@ window.__ModuleLoader__.load({
      * The usage bar. It carries the same meaning wherever it appears: how much
      * of this allowance is really spent, frozen credits included. The page names
      * no status in words, so the bar is a reading, not a judgement.
-     * @param {{ percent: number, label: string, t: (key: string) => string }} props -
-     *   the share actually used, the accessible name, and the translator.
+     *
+     * The fill is clamped to the track; the reading is not. A share above 100
+     * still prints as the number it is (the allowance is overspent, which is a
+     * fact about the account, not an error in the bar), while `aria-valuenow`
+     * stays inside its own 0–100 range and `aria-valuetext` says the real value.
+     *
+     * The sentence that says which reading this bar draws — actual usage, not the
+     * booked figure — used to travel only in a `title` on the label beside it, so
+     * a keyboard or touch reader never got it. It now also names the bar through
+     * `aria-describedby`, pointing at the one hint node the page renders.
+     *
+     * @param {{ percent: number, label: string, t: (key: string) => string, hintId?: string }} props -
+     *   the share actually used, the accessible name, the translator, and the id of the hint.
      * @returns {React.ReactElement} the bar.
      */
-    function Meter({ percent, label, t }) {
+    function Meter({ percent, label, t, hintId }) {
+      const value = share(percent)
       return h('div', {
         className: 'cbcr-meter',
         role: 'progressbar',
-        'aria-valuenow': Math.round(Math.min(100, Math.max(0, percent))),
+        'aria-valuenow': Math.round(Math.min(100, value)),
         'aria-valuemin': 0,
         'aria-valuemax': 100,
-        'aria-valuetext': t('percent').replace('{value}', percent.toFixed(1)),
+        'aria-valuetext': t('percent').replace('{value}', shareText(value)),
         'aria-label': label,
+        'aria-describedby': hintId,
       },
         h('div', {
-          className: 'cbcr-meterFill', 'data-tone': tone(percent),
+          className: 'cbcr-meterFill', 'data-tone': tone(value),
           // A non-zero share keeps a sliver of fill so the bar cannot read as empty.
-          style: { width: `${Math.min(100, Math.max(percent > 0 ? 1 : 0, percent))}%` },
+          style: { width: `${Math.min(100, Math.max(value > 0 ? 1 : 0, value))}%` },
         }),
       )
     }
@@ -1180,10 +1372,15 @@ window.__ModuleLoader__.load({
         // An account that is still reading, or whose read failed, is not counted:
         // the count beside the title says how many readings the sum covers.
         if (result?.ok !== true) continue
+        // `ok` and a snapshot travel together, but the sum must not be the one
+        // place that assumes a shape it does not control: a missing reading is
+        // left out of the tally rather than counted as a zero or thrown on.
+        const credits = result.snapshot?.credits
+        if (credits === undefined) continue
         settled += 1
-        used += Number(result.snapshot.credits.used) || 0
-        total += Number(result.snapshot.credits.total) || 0
-        freeze += Number(result.snapshot.credits.freeze) || 0
+        used += Number(credits?.used) || 0
+        total += Number(credits?.total) || 0
+        freeze += Number(credits?.freeze) || 0
         if (typeof result.readAt === 'number' && (readAt === undefined || result.readAt > readAt)) {
           readAt = result.readAt
         }
@@ -1241,9 +1438,14 @@ window.__ModuleLoader__.load({
               total > 0
                 ? div('cbcr-bar', { key: 'bar' },
                     h('span', { className: 'cbcr-barLabel', title: t('actualHint') }, t('actual')),
-                    h(Meter, { percent, label: `${t('summary')} ${t('credits')} ${t('actual')}`, t }),
+                    h(Meter, {
+                      percent,
+                      label: `${t('summary')} ${t('credits')} ${t('actual')}`,
+                      hintId: `${NS}-actual-hint`,
+                      t,
+                    }),
                     h('span', { className: 'cbcr-barPct' },
-                      t('percent').replace('{value}', percent.toFixed(1))),
+                      t('percent').replace('{value}', shareText(percent))),
                   )
                 : null,
             ],
@@ -1259,7 +1461,7 @@ window.__ModuleLoader__.load({
      * organizations, and one that sees none. Save stays disabled until
      * something actually changed, as the shipped Settings forms do.
      */
-    function AccountForm({ mode, account, busy, error, orgChoices, onSubmit, onCancel, restoreTo, t }) {
+    function AccountForm({ mode, account, busy, error, orgChoices, onSubmit, onCancel, onDirty, restoreTo, t }) {
       const editing = mode === 'edit'
       const initial = React.useRef(undefined)
       if (initial.current === undefined) initial.current = { org: editing ? account.org : '' }
@@ -1276,6 +1478,29 @@ window.__ModuleLoader__.load({
         : { field: error.field, message: errorText(t, error) }
       const generalError = error === undefined || error.field !== undefined ? undefined : errorText(t, error)
       const shown = localError ?? fieldError
+
+      // A refusal answers what was submitted. Once the reader edits a field, the
+      // submission it answered is gone, so the sentence and its `aria-invalid`
+      // must go with it — otherwise a corrected token still reads as rejected
+      // and the form looks broken. The parent owns the Host error, so clearing it
+      // is a call back rather than local state.
+      const edited = () => {
+        setLocalError(undefined)
+        onDirty?.()
+      }
+
+      // A message about the organization is useless while that field is folded
+      // away: `duplicate-org` and `org-undiscoverable` both arrive with
+      // `field: 'org'`, and the disclosure that hides the field would otherwise
+      // swallow the only explanation the reader gets. Open it and put the cursor
+      // where the answer goes; the disclosure itself stays, so this is not a
+      // change of the default form but of the one case that needs the field.
+      const hidden = shown?.field === 'org' && !advanced
+      React.useEffect(() => {
+        if (!hidden) return
+        setAdvanced(true)
+        orgRef.current?.focus?.()
+      }, [hidden])
 
       /** Name one field's refusal and move focus there. */
       const refuse = (field, message) => {
@@ -1304,25 +1529,15 @@ window.__ModuleLoader__.load({
       }
 
       /** One labelled field, its hint and its own error line. */
-      const field = (name, label, hint, inputProps) => {
-        const message = shown?.field === name ? shown.message : undefined
-        const hintId = `${NS}-hint-${name}`
-        const errorId = `${NS}-error-${name}`
-        return h('div', { className: 'cbcr-field' },
-          h('label', { className: 'cbcr-fieldLabel', htmlFor: `${NS}-field-${name}` }, label),
-          h('input', {
-            ...inputProps,
-            id: `${NS}-field-${name}`,
-            className: 'cbcr-input',
-            disabled: busy || inputProps.disabled === true,
-            'aria-invalid': message === undefined ? undefined : 'true',
-            'aria-describedby': message === undefined ? (hint === '' ? undefined : hintId) : errorId,
-          }),
-          message === undefined
-            ? (hint === '' ? null : h('p', { className: 'cbcr-hint', id: hintId }, hint))
-            : h('p', { className: 'cbcr-fieldError', id: errorId }, message),
-        )
-      }
+      const field = (name, label, hint, inputProps) => h(Field, {
+        key: name,
+        id: `${NS}-field-${name}`,
+        label,
+        hint,
+        error: shown?.field === name ? shown.message : undefined,
+        disabled: busy,
+        inputProps,
+      })
 
       return h(Modal, {
         title: t(editing ? 'editTitle' : 'addTitle'),
@@ -1354,7 +1569,7 @@ window.__ModuleLoader__.load({
             required: !editing,
             ref: tokenRef,
             'data-modal-autofocus': true,
-            onChange: event => { setToken(event.target.value); setLocalError(undefined) },
+            onChange: event => { setToken(event.target.value); edited() },
           }),
           orgChoices !== undefined && orgChoices.length > 1
             ? h('div', { className: 'cbcr-field' },
@@ -1364,7 +1579,7 @@ window.__ModuleLoader__.load({
                     key: choice, type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-choice',
                     'data-selected': org === choice ? 'true' : 'false',
                     'aria-pressed': org === choice ? 'true' : 'false',
-                    onClick: () => { setOrg(choice); setLocalError(undefined) },
+                    onClick: () => { setOrg(choice); edited() },
                   }, choice)),
                 ),
               )
@@ -1381,7 +1596,7 @@ window.__ModuleLoader__.load({
                 field('org', t('fieldOrg'), t('fieldOrgHint'), {
                   value: org, spellCheck: false, autoComplete: 'off',
                   ref: orgRef,
-                  onChange: event => { setOrg(event.target.value); setLocalError(undefined) },
+                  onChange: event => { setOrg(event.target.value); edited() },
                 }),
               )
             : null,
@@ -1448,6 +1663,9 @@ window.__ModuleLoader__.load({
       // Every read carries a generation; a response older than the newest one
       // is dropped, so a slow full refresh can never overwrite a newer save.
       const generation = React.useRef(0)
+      // The pool read is its own subject, so it gets its own counter: a retry of
+      // the call chain must not invalidate an account read, and vice versa.
+      const poolGeneration = React.useRef(0)
       const accountsRef = React.useRef(accounts)
       accountsRef.current = accounts
       /** The control that opened the current dialog, so focus goes back to it. */
@@ -1487,7 +1705,13 @@ window.__ModuleLoader__.load({
             })
             // A page-wide failure gets the page-level line; a single-card retry
             // reports on that card, where the user pressed.
-            if (only === undefined) setBanner(code)
+            if (only === undefined) {
+              // A page that never had a list has nothing to keep showing, so it
+              // takes the failure state; a page that had one keeps its cards and
+              // the banner says the numbers are not current.
+              setLoaded(previous => previous === true)
+              setBanner(code)
+            }
             return
           }
           applyRead(body, only)
@@ -1498,26 +1722,20 @@ window.__ModuleLoader__.load({
         }
       }, [applyRead])
 
-      // The mount read. One dependency: the page reads once when it appears,
-      // and again only when the user asks.
+      // The mount read. One code path with the refresh control, so the mount
+      // response is subject to the same generation check: a read the user starts
+      // (or a save that lands) while this is in flight must win, not be
+      // overwritten by it. The cleanup invalidates anything still out for air.
       React.useEffect(() => {
-        let live = true
-        void (async () => {
-          const body = await callHost({ op: 'read' })
-          if (!live) return
-          if (body.ok !== true) {
-            setLoaded(false)
-            setBanner(body.code ?? body.error ?? 'network')
-            return
-          }
-          applyRead(body, undefined)
-          setLoaded(true)
-        })()
+        void read(undefined)
         // The call chain is a separate subject with its own failure mode, so one
         // read never blocks the other.
         void readPool()
-        return () => { live = false }
-      }, [applyRead])
+        return () => {
+          generation.current += 1
+          poolGeneration.current += 1
+        }
+      }, [read])
 
       /**
        * Apply one pool response to the page.
@@ -1533,11 +1751,22 @@ window.__ModuleLoader__.load({
         setPoolLoaded(true)
       }
 
-      /** Read the pool's live state. Independent of the account cards. */
+      /**
+       * Read the pool's live state. Independent of the account cards.
+       *
+       * Guarded like the account read: a second retry while the first is out must
+       * not be overtaken by it, or the panel would end up showing the older
+       * answer. The panel also renders `reading` while this is out, so a retry
+       * cannot be pressed again in the first place — this is the belt to that
+       * brace, for a write landing in between.
+       */
       const readPool = async () => {
+        const mine = poolGeneration.current + 1
+        poolGeneration.current = mine
         setPoolReading(true)
         try {
           const body = await callHost({ op: 'pool', action: 'read' })
+          if (poolGeneration.current !== mine) return
           if (body.ok !== true) {
             setPoolViewError(body.code ?? body.error ?? 'network')
             // A refused read still settles the mount: the panel must stop
@@ -1547,23 +1776,40 @@ window.__ModuleLoader__.load({
           }
           applyPool(body)
         } finally {
-          setPoolReading(false)
+          if (poolGeneration.current === mine) setPoolReading(false)
         }
       }
 
-      /** Run one pool write, then apply whatever the Host sent back. */
-      const writePool = async input => {
+      /**
+       * Run one pool write, then apply whatever the Host sent back.
+       *
+       * A write can be started from a dialog (which has its own error line) or
+       * straight from the page (改用, drag-reorder). The page-level ones have no
+       * dialog to report into, so a failure there has to reach the page banner:
+       * without it, clicking 改用 against an unreachable relay did nothing at
+       * all, and clicking again re-sent the same failing write.
+       *
+       * @param {Record<string, unknown>} input - the pool operation.
+       * @param {boolean} [inDialog] - whether a dialog will report the failure.
+       * @returns {Promise<boolean>} whether the write succeeded.
+       */
+      const writePool = async (input, inDialog = false) => {
         setSaving(true)
         setFormError(undefined)
         try {
           const body = await callHost({ op: 'pool', ...input })
           if (body.ok !== true) {
-            setFormError({ code: body.code ?? body.error, field: body.field })
+            const code = body.code ?? body.error
+            if (inDialog) setFormError({ code, field: body.field })
+            // The banner is the one sink a page-level write has. A dialog write
+            // keeps to its own line so the page behind it does not also shout.
+            else setBanner(code)
             if (body.pool !== undefined) setPool(body.pool)
             if (body.viewError !== undefined) setPoolViewError(body.viewError)
             return false
           }
           applyPool(body)
+          setBanner(undefined)
           return true
         } finally {
           setSaving(false)
@@ -1619,7 +1865,9 @@ window.__ModuleLoader__.load({
             return
           }
           const code = body.code ?? body.error
-          setFormError({ code, field: body.field ?? FIELD_OF_CODE[code] })
+          // `limit` rides along: the account cap is the one refusal whose sentence
+          // names a number, and the form error is built from the code alone.
+          setFormError({ code, field: body.field ?? FIELD_OF_CODE[code], limit: body.limit })
           return
         }
         setSurface(undefined)
@@ -1679,9 +1927,15 @@ window.__ModuleLoader__.load({
       }
 
       if (loaded === false) {
+        // The page has no list to show, so this state stands in for it. It names
+        // the cause the Host reported rather than assuming one: "the service did
+        // not answer" is wrong when the answer was `unknown-operation`, and that
+        // mismatch is what sends a reader looking in the wrong place. The second
+        // line is the reassurance that survives whatever the cause was.
         return page([
           div('cbcr-empty', { key: 'failed' },
             div('cbcr-emptyTitle', { role: 'alert' }, t('loadFailedTitle')),
+            div('cbcr-emptyHint', null, errorText(t, { code: banner })),
             div('cbcr-emptyHint', null, t('loadFailedHint')),
             div('cbcr-emptyAction', null,
               h('button', {
@@ -1756,6 +2010,10 @@ window.__ModuleLoader__.load({
               orgChoices,
               onSubmit: payload => { void save(payload) },
               onCancel: close,
+              // Editing answers the refusal: the sentence named the old values.
+              // The organization picker stays, because it is an offer of choices
+              // rather than a complaint about what was submitted.
+              onDirty: () => { setFormError(undefined) },
               restoreTo: openerRef,
               t,
             })
@@ -1768,10 +2026,11 @@ window.__ModuleLoader__.load({
               busy: saving,
               error: formError,
               onSubmit: async payload => {
-                const ok = await writePool({ action: 'save', ...payload })
+                const ok = await writePool({ action: 'save', ...payload }, true)
                 if (ok) close()
               },
               onCancel: close,
+              onDirty: () => { setFormError(undefined) },
               restoreTo: openerRef,
               t,
             })
@@ -1782,7 +2041,7 @@ window.__ModuleLoader__.load({
               busy: saving,
               error: formError,
               onConfirm: async () => {
-                const ok = await writePool({ action: 'forget' })
+                const ok = await writePool({ action: 'forget' }, true)
                 if (ok) close()
               },
               onClose: close,
@@ -1803,6 +2062,10 @@ window.__ModuleLoader__.load({
             })
           : null,
         h('span', { className: 'cbcr-sr', key: 'live', 'aria-live': 'polite' }, reading === '*' ? t('reading') : ''),
+        // The one hint node both bars describe themselves with. It is the same
+        // sentence their label shows on hover, rendered once for assistive tech so
+        // a reader who never hovers still learns which figure the bar draws.
+        h('span', { className: 'cbcr-sr', key: 'meter-hint', id: `${NS}-actual-hint` }, t('actualHint')),
       ])
     }
 
@@ -1992,6 +2255,12 @@ window.__ModuleLoader__.load({
         // The header stays, so the panel does not appear and disappear; only its
         // body says the read is still out, and no button is offered until it is.
         body = h('p', { className: 'cbcr-poolStatus', role: 'status' }, t('poolReading'))
+      } else if (reading) {
+        // A retry is in flight, so the panel stops showing the failure it is
+        // trying to leave — otherwise a retry looks like it did nothing, and the
+        // retry button stays pressable, sending one read per click. This sits
+        // before every failure and invitation state so it covers them all.
+        body = h('p', { className: 'cbcr-poolStatus', role: 'status' }, t('poolReading'))
       } else if (viewError !== undefined && !configured) {
         // The read failed before it said whether a key exists. Claiming "nothing
         // imported" here would be a guess dressed as a fact — and it would offer
@@ -2017,9 +2286,10 @@ window.__ModuleLoader__.load({
             }, t('poolImport')),
           ),
         )
-      } else if (reading) {
-        body = h('p', { className: 'cbcr-poolStatus', role: 'status' }, t('poolReading'))
       } else if (viewError !== undefined) {
+        // The head already offers 修改接入 for a configured pool, so this state
+        // carries the retry alone: the same control twice reads as two different
+        // actions.
         body = div('cbcr-empty', null,
           div('cbcr-emptyTitle', null, t('poolReadFailed')),
           div('cbcr-emptyHint', null, errorText(t, { code: viewError })),
@@ -2028,10 +2298,6 @@ window.__ModuleLoader__.load({
               type: 'button', className: 'cbcr-btn', disabled: busy,
               onClick: event => onRetry(event.currentTarget),
             }, t('retry')),
-            h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnGhost', disabled: busy,
-              onClick: event => onImport(event.currentTarget),
-            }, t('poolEdit')),
           ),
         )
       } else if (view === undefined || view.accounts.length === 0) {
@@ -2093,7 +2359,7 @@ window.__ModuleLoader__.load({
      *
      * The key input is a password field and is never pre-filled.
      */
-    function PoolForm({ mode, pool, busy, error, onSubmit, onCancel, restoreTo, t }) {
+    function PoolForm({ mode, pool, busy, error, onSubmit, onCancel, onDirty, restoreTo, t }) {
       const editing = mode === 'edit'
       const keepKey = editing && (pool?.hasKey ?? false)
       const [baseUrl, setBaseUrl] = React.useState(editing ? (pool?.baseUrl ?? '') : '')
@@ -2101,6 +2367,11 @@ window.__ModuleLoader__.load({
       const [localError, setLocalError] = React.useState(undefined)
       const formId = `${NS}-pool-form`
       const shown = error ?? localError
+      /** An edit answers the refusal it was shown: drop it, local and Host alike. */
+      const edited = () => {
+        setLocalError(undefined)
+        onDirty?.()
+      }
       // An edit that keeps the key changes the origin only; without either change
       // there is nothing to save.
       const changed = baseUrl !== (pool?.baseUrl ?? '') || key.length > 0
@@ -2118,29 +2389,16 @@ window.__ModuleLoader__.load({
         setLocalError(undefined)
         onSubmit({ baseUrl: baseUrl.trim(), key: key.trim() })
       }
-      const field = (name, label, required, hint, inputProps) => {
-        const message = shown?.field === name ? errorText(t, shown) : undefined
-        const hintId = `${NS}-pool-hint-${name}`
-        const errorId = `${NS}-pool-error-${name}`
-        return h('div', { className: 'cbcr-field' },
-          h('label', { className: 'cbcr-fieldLabel', htmlFor: `${NS}-pool-${name}` },
-            label,
-            required ? h('span', { className: 'cbcr-fieldRequired', 'aria-hidden': 'true' }, '*') : null,
-          ),
-          h('input', {
-            ...inputProps,
-            id: `${NS}-pool-${name}`,
-            className: 'cbcr-input',
-            disabled: busy,
-            required,
-            'aria-invalid': message === undefined ? undefined : 'true',
-            'aria-describedby': message === undefined ? hintId : errorId,
-          }),
-          message === undefined
-            ? h('p', { className: 'cbcr-hint', id: hintId }, hint)
-            : h('p', { className: 'cbcr-fieldError', id: errorId }, message),
-        )
-      }
+      const field = (name, label, required, hint, inputProps) => h(Field, {
+        key: name,
+        id: `${NS}-pool-${name}`,
+        label,
+        hint,
+        required,
+        disabled: busy,
+        error: shown?.field === name ? errorText(t, shown) : undefined,
+        inputProps,
+      })
       return h(Modal, {
         title: t(editing ? 'poolEditExistingTitle' : 'poolEditTitle'),
         description: t('poolEditDescription'),
@@ -2168,14 +2426,14 @@ window.__ModuleLoader__.load({
             'data-modal-autofocus': true,
             placeholder: 'https://relay.example.com',
             value: baseUrl,
-            onChange: event => { setBaseUrl(event.target.value); setLocalError(undefined) },
+            onChange: event => { setBaseUrl(event.target.value); edited() },
           }),
           field('key', t('poolKey'), !keepKey, keepKey ? t('poolKeyKeep') : t('poolKeyHint'), {
             type: 'password',
             autoComplete: 'off',
             spellCheck: false,
             value: key,
-            onChange: event => { setKey(event.target.value); setLocalError(undefined) },
+            onChange: event => { setKey(event.target.value); edited() },
           }),
         ),
         shown === undefined || shown.field !== undefined
@@ -2203,7 +2461,7 @@ window.__ModuleLoader__.load({
           h('button', {
             key: 'remove', type: 'button', className: 'cbcr-btn cbcr-btnDanger',
             disabled: busy, onClick: onConfirm,
-          }, t(busy ? 'saving' : 'poolForget')),
+          }, t(busy ? 'removing' : 'poolForget')),
         ],
       }, error === undefined ? undefined : h('p', { className: 'cbcr-formError', role: 'alert' }, errorText(t, error)))
     }
