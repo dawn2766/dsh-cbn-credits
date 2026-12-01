@@ -34,8 +34,11 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: 'CBN 额度',
       title: 'CBN 额度',
-      intro: '多个 CBN 账号的 AI 积分与核时，各账号独立计量。',
       count: '{count} 个账号',
+      columnAccount: '账号',
+      columnCredit: 'AI 积分 已用 / 总量',
+      columnUsage: '用量',
+      columnActions: '操作',
       refresh: '刷新',
       refreshing: '读取中…',
       add: '添加账号',
@@ -63,7 +66,6 @@ window.__ModuleLoader__.load({
       removeTitle: '移除「{org}」？',
       removeDescription: '这个账号的 CNB 令牌会一并删除，本机不再读取它的额度；CNB 上的组织与账户不受影响。',
       credits: 'AI 积分',
-      used: '已用',
       remaining: '剩余',
       percent: '{value}%',
       dev: '开发核时',
@@ -111,7 +113,6 @@ window.__ModuleLoader__.load({
       poolEmpty: '调用链路是空的',
       poolEmptyHint: '在中转端为这个系统级 Key 配置优先级顺序。',
       poolActive: '当前在用',
-      poolActiveNone: '没有在用的账号',
       poolSwitchTo: '改用',
       poolOrder: '优先级',
       poolGrip: '拖动排序，或按 ↑ ↓ 调整',
@@ -142,8 +143,11 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'CBN credits',
       title: 'CBN credits',
-      intro: 'AI credits and core-hours of several CBN accounts, each metered separately.',
       count: '{count} accounts',
+      columnAccount: 'Account',
+      columnCredit: 'AI credits used / total',
+      columnUsage: 'Usage',
+      columnActions: 'Actions',
       refresh: 'Refresh',
       refreshing: 'Reading…',
       add: 'Add account',
@@ -171,7 +175,6 @@ window.__ModuleLoader__.load({
       removeTitle: 'Remove "{org}"?',
       removeDescription: 'Its CNB token is deleted with it, and this machine stops reading its allowance. The organization and the account on CNB itself are unaffected.',
       credits: 'AI credits',
-      used: 'Used',
       remaining: 'left',
       percent: '{value}%',
       dev: 'Dev core-hours',
@@ -219,7 +222,6 @@ window.__ModuleLoader__.load({
       poolEmpty: 'The call chain is empty',
       poolEmptyHint: 'Configure its priority order on the relay.',
       poolActive: 'In use',
-      poolActiveNone: 'No account in use',
       poolSwitchTo: 'Use',
       poolOrder: 'Priority',
       poolGrip: 'Drag to reorder, or press ArrowUp / ArrowDown',
@@ -249,43 +251,83 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .cbcr-page {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  width: 100%;
-  max-width: 760px;
-  color: var(--dsw-alias-label-primary);
-}
-.cbcr-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cbcr-title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
-.cbcr-intro { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
-/* The count and the two actions share one row of their own: the title block
-   keeps the full width, so nothing crowds it. */
-.cbcr-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 36px; }
-.cbcr-count { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
-.cbcr-toolbarActions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.cbcr-banner { display: flex; align-items: center; gap: 10px; color: var(--dsw-alias-state-error-primary); font-size: 13px; line-height: 20px; }
-.cbcr-cards { display: flex; flex-direction: column; gap: 10px; }
-.cbcr-card {
+  /* One column template for the table head and every row, so the numeric
+     columns line up across accounts instead of drifting with the content. */
+  --cbcr-cols: minmax(0, 1fr) 124px 96px 84px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 16px;
+  width: 100%;
+  max-width: 720px;
+  color: var(--dsw-alias-label-primary);
+}
+/* Title, count and actions on one line: the page is a list, not a poster. */
+.cbcr-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cbcr-title { flex: none; margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
+.cbcr-headMeta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.cbcr-headActions { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; }
+.cbcr-banner { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); }
+
+/* The account table: one bordered container, hairline-separated rows. */
+.cbcr-table {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-settings-card-fill);
 }
-.cbcr-cardHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
-.cbcr-name { font-size: 14px; line-height: 22px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cbcr-cardActions { display: flex; align-items: center; gap: 4px; flex: none; }
-.cbcr-cardBody { display: flex; flex-direction: column; gap: 10px; }
-.cbcr-cardError { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-state-error-primary); }
-.cbcr-cardLoading { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-amount { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-.cbcr-amountLabel { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-amountMain { font-size: 18px; line-height: 26px; font-weight: 510; }
-.cbcr-amountOf { font-size: 13px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-meterRow { display: flex; align-items: center; gap: 10px; }
+.cbcr-tableHead {
+  display: grid;
+  grid-template-columns: var(--cbcr-cols);
+  align-items: center;
+  column-gap: 10px;
+  padding: 6px 14px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cbcr-tableHead > :nth-child(2),
+.cbcr-tableHead > :nth-child(3) { text-align: end; }
+.cbcr-row {
+  display: grid;
+  grid-template-columns: var(--cbcr-cols);
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 1px;
+  padding: 8px 14px;
+}
+.cbcr-row + .cbcr-row { border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.cbcr-org {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.cbcr-figures {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.cbcr-used { font-size: 13px; line-height: 20px; font-weight: 500; }
+.cbcr-total { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.cbcr-usage { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cbcr-meter {
   position: relative;
   flex: 1 1 auto;
@@ -302,37 +344,90 @@ window.__ModuleLoader__.load({
 }
 .cbcr-meterFill[data-tone="warn"] { background: var(--dsw-alias-state-warn-primary); }
 .cbcr-meterFill[data-tone="danger"] { background: var(--dsw-alias-state-error-primary); }
-.cbcr-meterPct { flex: none; min-width: 44px; text-align: right; font-size: 12px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
-.cbcr-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-metaGroup { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.cbcr-metaVal { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.cbcr-pct {
+  flex: none;
+  min-width: 40px;
+  text-align: end;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+/* Pinned to the last column so a row with no usage bar keeps the same grid. */
+.cbcr-actions { display: flex; grid-column: 4; align-items: center; justify-content: flex-end; gap: 2px; }
+/* The second line of a row: remaining credits, core-hours and in-flight. */
+.cbcr-rowNote {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.cbcr-rowNoteVal { color: var(--dsw-alias-label-secondary); }
+/* A row's own answer when it has no reading: reading, failed. */
+.cbcr-rowStatus {
+  grid-column: 2 / 4;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: end;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cbcr-rowStatus[data-tone="danger"] { color: var(--dsw-alias-state-error-primary); }
+
 .cbcr-empty {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 24px 16px;
-  text-align: center;
+  gap: 2px;
+  padding: 14px 14px;
   border: 0.5px dashed var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--dsw-radius-lg);
 }
-.cbcr-emptyTitle { font-size: 14px; line-height: 22px; }
+.cbcr-emptyTitle { font-size: 13px; line-height: 20px; }
 .cbcr-emptyHint { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .cbcr-emptyAction { margin-top: 8px; }
+
+/* One inline status line inside the call-chain panel. */
+.cbcr-status { display: flex; align-items: center; gap: 8px; min-height: 26px; min-width: 0; }
+.cbcr-statusTitle {
+  flex: none;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+.cbcr-status[data-tone="danger"] .cbcr-statusTitle { color: var(--dsw-alias-state-error-primary); }
+.cbcr-statusHint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cbcr-statusActions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
+
 .cbcr-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  height: 36px;
-  padding: 0 14px;
+  height: 32px;
+  padding: 0 12px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -363,8 +458,8 @@ window.__ModuleLoader__.load({
   .cbcr-btnRemove:not(:disabled):hover { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); }
 }
 .cbcr-btnSm {
-  height: 28px;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 8px;
   border-radius: var(--dsw-radius-sm);
   font-size: 12px;
   line-height: 18px;
@@ -395,10 +490,10 @@ window.__ModuleLoader__.load({
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   width: min(480px, 100%);
   max-height: calc(100dvh - 48px);
-  padding: 0 0 24px;
+  padding: 0 0 22px;
   overflow: hidden auto;
   border: 0;
   border-radius: var(--dsw-radius-panel);
@@ -407,7 +502,7 @@ window.__ModuleLoader__.load({
   animation: cbcr-in 160ms ease;
 }
 .cbcr-modal:focus { outline: none; }
-.cbcr-modalHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 22px 14px 12px 24px; }
+.cbcr-modalHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 20px 14px 10px 24px; }
 .cbcr-modalTitle { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 .cbcr-modalClose {
   flex: none;
@@ -430,11 +525,11 @@ window.__ModuleLoader__.load({
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }
-.cbcr-modalDesc { margin: 0; padding: 0 24px; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-secondary); }
-.cbcr-modalBody { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 24px; }
+.cbcr-modalDesc { margin: 0; padding: 0 24px; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.cbcr-modalBody { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 0 24px; }
 .cbcr-modalFoot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 24px; }
-.cbcr-form { display: flex; flex-direction: column; gap: 14px; }
-.cbcr-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cbcr-form { display: flex; flex-direction: column; gap: 12px; }
+.cbcr-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .cbcr-fieldLabel { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 /* The required marker sits inside the label so it reads as part of the name and
    never as another control. */
@@ -442,8 +537,8 @@ window.__ModuleLoader__.load({
 .cbcr-input {
   box-sizing: border-box;
   width: 100%;
-  height: 40px;
-  padding: 0 14px;
+  height: 38px;
+  padding: 0 12px;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-3);
@@ -462,8 +557,8 @@ window.__ModuleLoader__.load({
 .cbcr-input:disabled { color: var(--dsw-alias-label-tertiary); cursor: default; }
 .cbcr-hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-fieldError { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); }
-.cbcr-formError { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-state-error-primary); }
-.cbcr-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.cbcr-formError { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); }
+.cbcr-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .cbcr-choice[data-selected="true"] {
   border-color: var(--dsw-alias-state-business-primary);
   color: var(--dsw-alias-state-business-primary);
@@ -473,7 +568,7 @@ window.__ModuleLoader__.load({
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-sm);
@@ -502,109 +597,50 @@ window.__ModuleLoader__.load({
   white-space: nowrap;
   border: 0;
 }
-@keyframes cbcr-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes cbcr-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .cbcr-modalMask, .cbcr-modal { animation: none; }
-  .cbcr-meterFill, .cbcr-disclosure svg { transition: none; }
-}
+
+/* The call-chain panel: title row, then one compact line per chain member. */
 .cbcr-pool {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 4px;
+  padding: 10px 14px;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-settings-card-fill);
 }
-
-.cbcr-poolHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.cbcr-poolTitles {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+.cbcr-poolHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cbcr-poolTitle { flex: none; font-size: 13px; line-height: 20px; font-weight: 500; }
+.cbcr-poolMeta {
   min-width: 0;
-  flex-wrap: wrap;
-}
-
-.cbcr-poolTitle {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-}
-
-.cbcr-poolActive {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-
-.cbcr-poolActiveLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
+  line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
-
-.cbcr-poolActiveName {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--dsw-alias-state-success-primary);
-}
-
-.cbcr-poolActiveName[data-tone="muted"] {
-  font-weight: 400;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.cbcr-poolChain {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
+.cbcr-poolActions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
+.cbcr-poolChain { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .cbcr-poolRow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 0 8px 0 4px;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-2);
-  transition: box-shadow 120ms ease, opacity 120ms ease;
+  gap: 6px;
+  min-height: 26px;
+  border-radius: var(--dsw-radius-sm);
+  transition: background 120ms ease, opacity 120ms ease;
 }
-
-.cbcr-poolRow[data-active="true"] {
-  background: var(--dsw-alias-interactive-bg-active);
-}
-
-.cbcr-poolRow[data-dragging="true"] {
-  opacity: 0.45;
-}
-
-.cbcr-poolRow[data-mark="before"] {
-  box-shadow: inset 0 2px 0 0 var(--dsw-alias-label-primary);
-}
-
-.cbcr-poolRow[data-mark="after"] {
-  box-shadow: inset 0 -2px 0 0 var(--dsw-alias-label-primary);
-}
-
+@media (hover: hover) { .cbcr-poolRow:hover { background: var(--dsw-alias-interactive-bg-hover); } }
+.cbcr-poolRow[data-active="true"] { background: var(--dsw-alias-interactive-bg-active); }
+.cbcr-poolRow[data-dragging="true"] { opacity: 0.45; }
+.cbcr-poolRow[data-mark="before"] { box-shadow: inset 0 2px 0 0 var(--dsw-alias-label-primary); }
+.cbcr-poolRow[data-mark="after"] { box-shadow: inset 0 -2px 0 0 var(--dsw-alias-label-primary); }
 .cbcr-poolGrip {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 24px;
+  width: 16px;
+  height: 22px;
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-sm);
@@ -613,28 +649,12 @@ window.__ModuleLoader__.load({
   cursor: grab;
   touch-action: none;
 }
-
-.cbcr-poolGrip:hover {
-  color: var(--dsw-alias-label-secondary);
-}
-
-.cbcr-poolGrip:active {
-  cursor: grabbing;
-}
-
+@media (hover: hover) { .cbcr-poolGrip:hover { color: var(--dsw-alias-label-secondary); } }
+.cbcr-poolGrip:active { cursor: grabbing; }
 .cbcr-poolGrip:focus-visible {
-  outline: 2px solid var(--dsw-alias-label-primary);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }
-
-.cbcr-poolRank {
-  flex: none;
-  min-width: 11px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .cbcr-poolOrg {
   flex: 1 1 auto;
   min-width: 0;
@@ -642,38 +662,24 @@ window.__ModuleLoader__.load({
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-primary);
 }
+.cbcr-poolFlag { flex: none; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.cbcr-poolFlag[data-tone="active"] { color: var(--dsw-alias-state-success-primary); }
 
-.cbcr-poolFlag {
-  flex: none;
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+/* Below the shell's own 767px breakpoint the settings column narrows; the
+   numbers and the usage bar then share one line instead of four columns. */
+@media (width <= 560px) {
+  .cbcr-page { --cbcr-cols: minmax(0, 1fr) auto; }
+  .cbcr-tableHead { display: none; }
+  .cbcr-row { row-gap: 2px; padding: 8px 12px; }
+  .cbcr-rowStatus { grid-column: 1 / -1; text-align: start; }
+  .cbcr-usage { grid-column: 1 / -1; }
+  .cbcr-rowNote { grid-column: 1 / -1; }
+  .cbcr-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
-
-.cbcr-poolFlag[data-tone="active"] {
-  color: var(--dsw-alias-state-success-primary);
-}
-
-.cbcr-poolStatus {
-  margin: 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.cbcr-poolActions {
-  display: flex;
-  gap: 2px;
-  flex: none;
-}
-
-.cbcr-poolActions[data-place="head"] {
-  gap: 6px;
-}
-
 `
-
     /** Host error codes this page can name; anything else falls back to a generic line. */
     const ERROR_KEYS = {
       'network': 'errNetwork',
@@ -937,89 +943,84 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * One account's quota card.
+     * One account's row: AI credits on the first line, the other two
+     * allowances on a quiet second line.
      *
-     * The card reports; it does not judge. There is no status word: a percentage
+     * The row reports; it does not judge. There is no status word: a percentage
      * and a bar say how much of the allowance is gone, and a word would only
-     * repeat them. The three states that are not readings — in flight, reading,
-     * failed — are said plainly where the numbers would be.
+     * repeat them. The three states that are not readings — reading, failed,
+     * pre-read — are said in the columns the figures would occupy.
      */
-    function AccountCard({ account, result, reading, busy, t, onEdit, onRemove, onRetry }) {
+    function AccountRow({ account, result, reading, busy, t, onEdit, onRemove, onRetry }) {
       const snapshot = result?.ok === true ? result.snapshot : undefined
       const credits = snapshot?.credits
       const percent = credits?.percent ?? 0
       const failed = result !== undefined && result.ok !== true
-      return div('cbcr-card', { 'data-org': account.org },
-        div('cbcr-cardHead', null,
-          h('span', { className: 'cbcr-name', title: account.org }, account.org),
-          div('cbcr-cardActions', null,
-            failed
-              ? h('button', {
-                  type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
-                  disabled: busy, onClick: event => onRetry(account.org, event.currentTarget),
-                }, t('retry'))
-              : null,
-            h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
-              disabled: busy, onClick: event => onEdit(account, event.currentTarget),
-            }, t('edit')),
-            h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost cbcr-btnRemove',
-              disabled: busy, onClick: event => onRemove(account, event.currentTarget),
-            }, t('remove')),
-          ),
-        ),
-        div('cbcr-cardBody', null,
+      // The reading belongs to this org; a scan of one long line of numbers is
+      // slower than reading labelled columns.
+      const readAt = typeof result?.readAt === 'number' ? `${t('asOf')} ${clock(result.readAt)}` : ''
+      return div('cbcr-row', { 'data-org': account.org },
+        h('span', { className: 'cbcr-org', title: account.org }, account.org),
+        failed
+          ? h('span', { className: 'cbcr-rowStatus', 'data-tone': 'danger', role: 'alert' }, errorText(t, result))
+          : snapshot === undefined
+            ? h('span', { className: 'cbcr-rowStatus', role: 'status' }, t(reading ? 'reading' : 'loading'))
+            : div('cbcr-figures', null,
+                h('span', { className: 'cbcr-used' }, amount(credits.used)),
+                h('span', { className: 'cbcr-total' }, `/ ${amount(credits.total)}`),
+              ),
+        failed || snapshot === undefined
+          ? null
+          : credits.total > 0
+            ? div('cbcr-usage', null,
+                div('cbcr-meter', {
+                  role: 'progressbar',
+                  'aria-valuenow': Math.round(Math.min(100, Math.max(0, percent))),
+                  'aria-valuemin': 0,
+                  'aria-valuemax': 100,
+                  'aria-valuetext': t('percent').replace('{value}', percent.toFixed(1)),
+                  'aria-label': `${account.org} ${t('credits')}`,
+                },
+                  h('div', {
+                    className: 'cbcr-meterFill', 'data-tone': tone(percent),
+                    style: { width: `${Math.min(100, Math.max(percent > 0 ? 1 : 0, percent))}%` },
+                  }),
+                ),
+                h('span', { className: 'cbcr-pct' }, t('percent').replace('{value}', percent.toFixed(1))),
+              )
+            : null,
+        div('cbcr-actions', null,
           failed
-            ? h('p', { className: 'cbcr-cardError', role: 'alert' }, errorText(t, result))
-            : snapshot === undefined
-              ? h('p', { className: 'cbcr-cardLoading' }, t(reading ? 'reading' : 'loading'))
-              : [
-                  div('cbcr-amount', { key: 'amount' },
-                    h('span', { className: 'cbcr-amountLabel' }, t('used')),
-                    h('span', { className: 'cbcr-amountMain' }, amount(credits.used)),
-                    h('span', { className: 'cbcr-amountOf' }, `/ ${amount(credits.total)}`),
-                    h('span', { className: 'cbcr-amountOf' }, `· ${amount(credits.remaining)} ${t('remaining')}`),
-                  ),
-                  credits.total > 0
-                    ? div('cbcr-meterRow', { key: 'meter' },
-                        div('cbcr-meter', {
-                          role: 'progressbar',
-                          'aria-valuenow': Math.round(Math.min(100, Math.max(0, percent))),
-                          'aria-valuemin': 0,
-                          'aria-valuemax': 100,
-                          'aria-valuetext': t('percent').replace('{value}', percent.toFixed(1)),
-                          'aria-label': `${account.org} ${t('credits')}`,
-                        },
-                          h('div', {
-                            className: 'cbcr-meterFill', 'data-tone': tone(percent),
-                            style: { width: `${Math.min(100, Math.max(percent > 0 ? 1 : 0, percent))}%` },
-                          }),
-                        ),
-                        h('span', { className: 'cbcr-meterPct' }, t('percent').replace('{value}', percent.toFixed(1))),
-                      )
-                    : null,
-                  div('cbcr-meta', { key: 'meta' },
-                    div('cbcr-metaGroup', null,
-                      h('span', null, `${t('dev')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.dev.used)} / ${amount(snapshot.dev.total)}`)),
-                      snapshot.ci.total > 0
-                        ? h('span', null, `${t('ci')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.ci.used)} / ${amount(snapshot.ci.total)}`))
-                        : null,
-                      credits.freeze > 0
-                        ? h('span', { title: t('inFlightHint') },
-                            `${t('inFlight')} `,
-                            h('span', { className: 'cbcr-metaVal' }, amount(credits.freeze)),
-                          )
-                        : null,
-                    ),
-                    // `readAt` is written once per read, so this label changes
-                    // only when a read lands — not on every re-render.
-                    typeof result.readAt === 'number'
-                      ? h('span', null, `${t('asOf')} ${clock(result.readAt)}`)
-                      : null,
-                  ),
-                ],
+            ? h('button', {
+                type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+                disabled: busy, onClick: () => onRetry(account.org),
+              }, t('retry'))
+            : null,
+          h('button', {
+            type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
+            disabled: busy, onClick: event => onEdit(account, event.currentTarget),
+          }, t('edit')),
+          h('button', {
+            type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost cbcr-btnRemove',
+            disabled: busy, onClick: event => onRemove(account, event.currentTarget),
+          }, t('remove')),
         ),
+        failed || snapshot === undefined
+          ? null
+          : div('cbcr-rowNote', null,
+              `${t('dev')} `,
+              h('span', { className: 'cbcr-rowNoteVal' }, `${amount(snapshot.dev.used)} / ${amount(snapshot.dev.total)}`),
+              snapshot.ci.total > 0
+                ? [` · ${t('ci')} `, h('span', { className: 'cbcr-rowNoteVal' }, `${amount(snapshot.ci.used)} / ${amount(snapshot.ci.total)}`)]
+                : null,
+              ` · ${t('remaining')} `,
+              h('span', { className: 'cbcr-rowNoteVal' }, amount(credits.remaining)),
+              credits.freeze > 0
+                ? [` · `, h('span', { title: t('inFlightHint') }, `${t('inFlight')} `),
+                    h('span', { className: 'cbcr-rowNoteVal' }, amount(credits.freeze))]
+                : null,
+              readAt === '' ? null : ` · ${readAt}`,
+            ),
       )
     }
 
@@ -1432,7 +1433,7 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * The page-level add control. The empty state and the toolbar both use it,
+       * The page-level add control. The empty state and the header both use it,
        * so the two never drift apart.
        * @param {string} className - button classes.
        * @returns {React.ReactElement} the button.
@@ -1442,10 +1443,28 @@ window.__ModuleLoader__.load({
         onClick: event => open({ kind: 'add' }, event.currentTarget),
       }, t('add'))
 
-      /** Title and intro: the same in every state, on their own row. */
+      const refreshButton = () => h('button', {
+        type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost', disabled: reading !== '',
+        onClick: () => { void read(undefined) },
+      }, t(reading === '*' ? 'refreshing' : 'refresh'))
+
+      /**
+       * Title, the account count, and the two page actions on one line.
+       *
+       * The count is one muted run beside the title: a header that spends three
+       * rows on a name, an intro and a toolbar costs vertical space the numbers
+       * below need. Each row carries its own read clock, so the header does not
+       * repeat one.
+       */
       const head = div('cbcr-head', null,
         h('h2', { className: 'cbcr-title' }, t('title')),
-        h('p', { className: 'cbcr-intro' }, t('intro')),
+        loaded === true && accounts.length > 0
+          ? h('span', { className: 'cbcr-headMeta' }, t('count').replace('{count}', String(accounts.length)))
+          : null,
+        div('cbcr-headActions', null,
+          refreshButton(),
+          addButton('cbcr-btn cbcr-btnSm cbcr-btnPrimary'),
+        ),
       )
 
       const page = children => div('cbcr-page', { role: 'region', 'aria-label': t('nav') }, head, ...children)
@@ -1461,7 +1480,7 @@ window.__ModuleLoader__.load({
             div('cbcr-emptyHint', null, t('loadFailedHint')),
             div('cbcr-emptyAction', null,
               h('button', {
-                type: 'button', className: 'cbcr-btn',
+                type: 'button', className: 'cbcr-btn cbcr-btnSm',
                 disabled: reading !== '',
                 onClick: () => { void read(undefined) },
               }, t(reading === '*' ? 'refreshing' : 'retry')),
@@ -1488,40 +1507,31 @@ window.__ModuleLoader__.load({
         }),
         banner === undefined
           ? null
-          : h('div', { className: 'cbcr-banner', key: 'banner', role: 'alert' }, errorText(t, { code: banner })),
+          : h('p', { className: 'cbcr-banner', key: 'banner', role: 'alert' }, errorText(t, { code: banner })),
         accounts.length === 0
           ? div('cbcr-empty', { key: 'empty' },
               div('cbcr-emptyTitle', null, t('empty')),
               div('cbcr-emptyHint', null, t('emptyHint')),
-              div('cbcr-emptyAction', null,
-                addButton('cbcr-btn cbcr-btnPrimary'),
-              ),
             )
-          : [
-              div('cbcr-toolbar', { key: 'toolbar' },
-                h('span', { className: 'cbcr-count' }, t('count').replace('{count}', String(accounts.length))),
-                div('cbcr-toolbarActions', null,
-                  h('button', {
-                    type: 'button', className: 'cbcr-btn', disabled: reading !== '',
-                    onClick: () => { void read(undefined) },
-                  }, t(reading === '*' ? 'refreshing' : 'refresh')),
-                  addButton('cbcr-btn cbcr-btnPrimary'),
-                ),
+          : div('cbcr-table', { key: 'table' },
+              div('cbcr-tableHead', null,
+                h('span', null, t('columnAccount')),
+                h('span', null, t('columnCredit')),
+                h('span', null, t('columnUsage')),
+                h('span', null, t('columnActions')),
               ),
-              div('cbcr-cards', { key: 'cards' },
-                accounts.map(account => h(AccountCard, {
-                  key: account.org,
-                  account,
-                  result: results[account.org],
-                  reading: reading === '*' || reading === account.org,
-                  busy: saving,
-                  t,
-                  onRetry: org => { void read(org) },
-                  onEdit: (target, opener) => open({ kind: 'edit', account: target }, opener),
-                  onRemove: (target, opener) => open({ kind: 'remove', account: target }, opener),
-                })),
-              ),
-            ],
+              accounts.map(account => h(AccountRow, {
+                key: account.org,
+                account,
+                result: results[account.org],
+                reading: reading === '*' || reading === account.org,
+                busy: saving,
+                t,
+                onRetry: org => { void read(org) },
+                onEdit: (target, opener) => open({ kind: 'edit', account: target }, opener),
+                onRemove: (target, opener) => open({ kind: 'remove', account: target }, opener),
+              })),
+            ),
         surface?.kind === 'add' || surface?.kind === 'edit'
           ? h(AccountForm, {
               key: surface.kind === 'add' ? 'add' : surface.account.org,
@@ -1633,7 +1643,6 @@ window.__ModuleLoader__.load({
           onPointerCancel: onDragCancel,
           onLostPointerCapture: onDragCancel,
         }, h(GripIcon)),
-        h('span', { className: 'cbcr-poolRank', 'aria-hidden': 'true' }, String(position + 1)),
         h('span', { className: 'cbcr-poolOrg', title: entry.org || entry.account },
           entry.org === '' ? entry.account : entry.org),
         entry.active
@@ -1763,61 +1772,62 @@ window.__ModuleLoader__.load({
       onImport, onForget, onRetry, onSelect, onMove,
     }) {
       const configured = pool?.configured === true
-      let body = null
+      let body
       if (!loaded && !configured) {
         // The header stays, so the panel does not appear and disappear; only its
         // body says the read is still out, and no button is offered until it is.
-        body = h('p', { className: 'cbcr-poolStatus', role: 'status' }, t('poolReading'))
+        body = h('span', { className: 'cbcr-poolMeta', role: 'status' }, t('poolReading'))
       } else if (viewError !== undefined && !configured) {
         // The read failed before it said whether a key exists. Claiming "nothing
         // imported" here would be a guess dressed as a fact — and it would offer
         // the import control to an operator who may already have one.
-        body = div('cbcr-empty', null,
-          div('cbcr-emptyTitle', null, t('poolReadFailed')),
-          div('cbcr-emptyHint', null, errorText(t, { code: viewError })),
-          div('cbcr-emptyAction', null,
+        body = div('cbcr-status', { 'data-tone': 'danger' },
+          h('span', { className: 'cbcr-statusTitle', role: 'alert' }, t('poolReadFailed')),
+          h('span', { className: 'cbcr-statusHint' }, errorText(t, { code: viewError })),
+          div('cbcr-statusActions', null,
             h('button', {
-              type: 'button', className: 'cbcr-btn', disabled: busy,
+              type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost', disabled: busy,
               onClick: event => onRetry(event.currentTarget),
             }, t('retry')),
           ),
         )
       } else if (!configured) {
-        body = div('cbcr-empty', null,
-          div('cbcr-emptyTitle', null, t('poolNotSet')),
-          div('cbcr-emptyHint', null, t('poolNotSetHint')),
-          div('cbcr-emptyAction', null,
+        body = div('cbcr-status', null,
+          h('span', { className: 'cbcr-statusTitle' }, t('poolNotSet')),
+          h('span', { className: 'cbcr-statusHint' }, t('poolNotSetHint')),
+          div('cbcr-statusActions', null,
             h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnPrimary',
+              type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnPrimary',
               disabled: busy, onClick: event => onImport(event.currentTarget),
             }, t('poolImport')),
           ),
         )
       } else if (reading) {
-        body = h('p', { className: 'cbcr-poolStatus', role: 'status' }, t('poolReading'))
+        body = h('span', { className: 'cbcr-poolMeta', role: 'status' }, t('poolReading'))
       } else if (viewError !== undefined) {
-        body = div('cbcr-empty', null,
-          div('cbcr-emptyTitle', null, t('poolReadFailed')),
-          div('cbcr-emptyHint', null, errorText(t, { code: viewError })),
-          div('cbcr-emptyAction', null,
+        body = div('cbcr-status', { 'data-tone': 'danger' },
+          h('span', { className: 'cbcr-statusTitle', role: 'alert' }, t('poolReadFailed')),
+          h('span', { className: 'cbcr-statusHint' }, errorText(t, { code: viewError })),
+          div('cbcr-statusActions', null,
             h('button', {
-              type: 'button', className: 'cbcr-btn', disabled: busy,
+              type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost', disabled: busy,
               onClick: event => onRetry(event.currentTarget),
             }, t('retry')),
             h('button', {
-              type: 'button', className: 'cbcr-btn cbcr-btnGhost', disabled: busy,
+              type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost', disabled: busy,
               onClick: event => onImport(event.currentTarget),
             }, t('poolEdit')),
           ),
         )
       } else if (view === undefined || view.accounts.length === 0) {
-        body = div('cbcr-empty', null,
-          div('cbcr-emptyTitle', null, t('poolEmpty')),
-          div('cbcr-emptyHint', null, t('poolEmptyHint')),
+        body = div('cbcr-status', null,
+          h('span', { className: 'cbcr-statusTitle' }, t('poolEmpty')),
+          h('span', { className: 'cbcr-statusHint' }, t('poolEmptyHint')),
         )
+      } else {
+        body = h(PoolChain, { accounts: view.accounts, busy, t, onSelect, onMove })
       }
 
-      const active = configured && view !== undefined ? view.accounts.find(entry => entry.active) : undefined
       // `unread` is its own state on the element, so a stylesheet (and a test)
       // can tell "not decided yet" from "decided: nothing imported". A refused
       // read is `unknown`: we did not learn that nothing is stored, only that we
@@ -1825,22 +1835,13 @@ window.__ModuleLoader__.load({
       const state = configured
         ? 'configured'
         : (pool === undefined ? (loaded && viewError !== undefined ? 'unknown' : 'unread') : 'unconfigured')
+      // Equally sized, equally indented rows: nothing in this panel becomes a
+      // focus: the four figures above are the subject.
       return div('cbcr-pool', { 'data-pool': state },
         div('cbcr-poolHead', null,
-          div('cbcr-poolTitles', null,
-            h('span', { className: 'cbcr-poolTitle' }, t('poolTitle')),
-            configured
-              ? div('cbcr-poolActive', null,
-                  h('span', { className: 'cbcr-poolActiveLabel' }, t('poolActive')),
-                  active === undefined
-                    ? h('span', { className: 'cbcr-poolActiveName', 'data-tone': 'muted' }, t('poolActiveNone'))
-                    : h('span', { className: 'cbcr-poolActiveName' },
-                        active.org === '' ? active.account : active.org),
-                )
-              : null,
-          ),
+          h('span', { className: 'cbcr-poolTitle' }, t('poolTitle')),
           configured
-            ? div('cbcr-poolActions', { 'data-place': 'head' },
+            ? div('cbcr-poolActions', null,
                 h('button', {
                   type: 'button', className: 'cbcr-btn cbcr-btnSm cbcr-btnGhost',
                   disabled: busy || reading, onClick: event => onImport(event.currentTarget),
@@ -1852,9 +1853,7 @@ window.__ModuleLoader__.load({
               )
             : null,
         ),
-        configured && body === null
-          ? h(PoolChain, { accounts: view.accounts, busy, t, onSelect, onMove })
-          : body,
+        body,
       )
     }
 

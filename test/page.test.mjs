@@ -96,10 +96,23 @@ test('a settled reading states used over total, the percentage and the in-flight
   assert.match(text, /5,?546\.55/)
   assert.match(text, /7,?166/)
   assert.match(text, /77\.4%/)
-  assert.match(text, /已用/)
   // In-flight credits are named once, plainly, with no "settling" vocabulary.
   assert.match(text, /在途\s+222\.93/)
   assert.doesNotMatch(text, /结算中/)
+})
+
+test('the table names its columns once instead of labelling every row', async () => {
+  // The "used" wording moved to the table head: repeating it per row is what
+  // made the list tall. The reading is still spelled out under that head.
+  const { tree } = await mountPage()
+  const head = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-tableHead'))
+  assert.ok(head, 'the table has no column head')
+  const headText = textOf(head).join(' ')
+  assert.match(headText, /账号/)
+  assert.match(headText, /已用 \/ 总量/)
+  assert.match(headText, /操作/)
+  const row = textOf(cardOf(tree, 'ExampleOrg')).join(' ')
+  assert.doesNotMatch(row, /已用/, 'the row repeats the column label')
 })
 
 test('a card reports numbers and never judges them with a status word', async () => {
@@ -115,10 +128,10 @@ test('a card reports numbers and never judges them with a status word', async ()
 
 test('an account whose credits are all in flight still shows its numbers', async () => {
   // used 0 with credits in flight is a real reading, not an error and not a
-  // state: the card shows it the same way it shows any other reading.
+  // state: the row shows it the same way it shows any other reading.
   const { tree } = await mountPage()
   const text = textOf(cardOf(tree, 'SecondOrg')).join(' ')
-  assert.match(text, /已用\s*0/)
+  assert.match(text, /SecondOrg\s+0/)
   assert.match(text, /7,?166/)
   assert.match(text, /0\.0%/)
   assert.match(text, /在途\s+245\.52/)
@@ -143,17 +156,20 @@ test('a failed first read says the list could not be read and offers a retry', a
   assert.ok(button(tree, '重试'))
 })
 
-test('the page header, its count and its actions sit on separate rows', async () => {
+test('the page header carries the title, the count and its two actions on one row', async () => {
   const { tree } = await mountPage()
   const page = elementsOf(tree).find(element => element.props.role === 'region')
   const head = page.children.find(child => child !== null && String(child.props?.className).includes('cbcr-head'))
   assert.ok(head, 'the page has no title block')
-  assert.equal(textOf(head).join(' ').includes('刷新'), false, 'the actions were pushed into the title block')
+  const headText = textOf(head).join(' ')
+  // One row: the count is a muted run beside the title, not a row of its own.
+  assert.ok(headText.includes('CBN 额度'))
+  assert.ok(headText.includes('2 个账号'))
+  assert.ok(button(head, '刷新'), 'the refresh action is on the header row')
+  assert.ok(button(head, '添加账号'), 'the add action is on the header row')
+  // The table follows the header; there is no separate toolbar row above it.
   const toolbar = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-toolbar'))
-  assert.ok(toolbar, 'the page has no toolbar row')
-  assert.ok(textOf(toolbar).join(' ').includes('2 个账号'))
-  assert.ok(button(toolbar, '刷新'))
-  assert.ok(button(toolbar, '添加账号'))
+  assert.equal(toolbar, undefined, 'a separate toolbar row survived the compaction')
 })
 
 test('the add dialog shows only the token field, and Save starts disabled', async () => {
@@ -323,16 +339,27 @@ test('every dialog can be dismissed without writing anything', async () => {
   }
 })
 
-test('an empty list offers the add action in place of a toolbar', async () => {
+test('an empty list still offers the add action from the header', async () => {
+  // With no accounts the table is absent, so the header row is the only place
+  // the action appears — and it must not appear twice.
   const { tree, rerender } = await mountPage(hostStub({ accounts: [], results: [] }))
   assert.ok(textOf(tree).includes('还没有添加 CBN 账号'))
-  // One add affordance, inside the empty state, not a header button above it.
   const addButtons = elementsOf(tree).filter(
     element => element.type === 'button' && textOf(element).join('').trim() === '添加账号',
   )
   assert.equal(addButtons.length, 1)
   press(addButtons[0])
   assert.ok(byRole(await rerender(), 'dialog'), 'the empty-state add action opens no dialog')
+})
+
+test('a row is one account wide, not a card stacked under the last', async () => {
+  // The compaction's structural promise: rows are siblings inside a single
+  // bordered table, so adding an account adds one line, not another block.
+  const { tree } = await mountPage()
+  const table = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-table'))
+  assert.ok(table, 'the accounts are not one table')
+  const rows = elementsOf(table).filter(element => element.props.className === 'cbcr-row')
+  assert.deepEqual(rows.map(row => row.props['data-org']), ['ExampleOrg', 'SecondOrg'])
 })
 
 test('the nav icon is a 16-unit card, matching the shipped glyph convention', async () => {
