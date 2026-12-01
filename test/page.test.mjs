@@ -102,27 +102,28 @@ test('a settled reading states used over total, the percentage and the in-flight
 })
 
 test('the table names its columns once instead of labelling every row', async () => {
-  // The "used" wording moved to the table head: repeating it per row is what
-  // made the list tall. The reading is still spelled out under that head.
+  // The column names live in the head: repeating them per row is what made the
+  // list tall, and the figures below are unambiguous under their own head.
   const { tree } = await mountPage()
   const head = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-tableHead'))
   assert.ok(head, 'the table has no column head')
   const headText = textOf(head).join(' ')
   assert.match(headText, /账号/)
-  assert.match(headText, /已用 \/ 总量/)
+  assert.match(headText, /AI 积分/)
+  assert.match(headText, /用量/)
   assert.match(headText, /操作/)
   const row = textOf(cardOf(tree, 'ExampleOrg')).join(' ')
-  assert.doesNotMatch(row, /已用/, 'the row repeats the column label')
+  assert.doesNotMatch(row, /已用/, 'the row repeats a column label')
 })
 
-test('a card reports numbers and never judges them with a status word', async () => {
+test('a row reports numbers and never judges them with a status word', async () => {
   const { tree } = await mountPage()
   const text = textOf(tree).join(' ')
   for (const word of ['正常', '偏高', '接近上限', '用量在途', '未开通额度', '尚未读取']) {
     assert.equal(text.includes(word), false, `the page still says "${word}"`)
   }
   // The reading itself is still there; only the verdict is gone.
-  assert.match(text, /已用/)
+  assert.match(text, /5,?546\.55/)
   assert.match(text, /77\.4%/)
 })
 

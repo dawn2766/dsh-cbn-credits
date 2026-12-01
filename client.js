@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
       title: 'CBN 额度',
       count: '{count} 个账号',
       columnAccount: '账号',
-      columnCredit: 'AI 积分 已用 / 总量',
+      columnCredit: 'AI 积分',
       columnUsage: '用量',
       columnActions: '操作',
       refresh: '刷新',
@@ -145,7 +145,7 @@ window.__ModuleLoader__.load({
       title: 'CBN credits',
       count: '{count} accounts',
       columnAccount: 'Account',
-      columnCredit: 'AI credits used / total',
+      columnCredit: 'AI credits',
       columnUsage: 'Usage',
       columnActions: 'Actions',
       refresh: 'Refresh',
@@ -253,7 +253,7 @@ window.__ModuleLoader__.load({
 .cbcr-page {
   /* One column template for the table head and every row, so the numeric
      columns line up across accounts instead of drifting with the content. */
-  --cbcr-cols: minmax(0, 1fr) 124px 96px 84px;
+  --cbcr-cols: minmax(0, 1fr) 104px 96px 88px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -297,8 +297,9 @@ window.__ModuleLoader__.load({
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
-.cbcr-tableHead > :nth-child(2),
-.cbcr-tableHead > :nth-child(3) { text-align: end; }
+/* Every figure column is right-aligned, including the actions, so a head sits
+   directly over the values it names. */
+.cbcr-tableHead > :nth-child(n + 2) { text-align: end; }
 .cbcr-row {
   display: grid;
   grid-template-columns: var(--cbcr-cols);
@@ -327,7 +328,9 @@ window.__ModuleLoader__.load({
 }
 .cbcr-used { font-size: 13px; line-height: 20px; font-weight: 500; }
 .cbcr-total { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-usage { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* The bar takes what the percentage leaves: a fixed track keeps the fill's
+   right edge in one place down the column. */
+.cbcr-usage { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cbcr-meter {
   position: relative;
   flex: 1 1 auto;
@@ -346,7 +349,7 @@ window.__ModuleLoader__.load({
 .cbcr-meterFill[data-tone="danger"] { background: var(--dsw-alias-state-error-primary); }
 .cbcr-pct {
   flex: none;
-  min-width: 40px;
+  min-width: 38px;
   text-align: end;
   font-size: 12px;
   line-height: 18px;
@@ -1016,7 +1019,7 @@ window.__ModuleLoader__.load({
               ` · ${t('remaining')} `,
               h('span', { className: 'cbcr-rowNoteVal' }, amount(credits.remaining)),
               credits.freeze > 0
-                ? [` · `, h('span', { title: t('inFlightHint') }, `${t('inFlight')} `),
+                ? [` · `, h('span', { title: t('inFlightHint') }, t('inFlight')), ' ',
                     h('span', { className: 'cbcr-rowNoteVal' }, amount(credits.freeze))]
                 : null,
               readAt === '' ? null : ` · ${readAt}`,
