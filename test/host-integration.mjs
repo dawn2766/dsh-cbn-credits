@@ -440,15 +440,21 @@ try {
       const { credits, dev, ci } = result.snapshot
       if (!(credits.total > 0)) throw new Error(`account ${result.org} reports no allowance`)
       if (credits.used < 0 || credits.used > credits.total * 1.5) throw new Error(`account ${result.org} reports an implausible used amount`)
-      // The two readings must still account for the whole allowance.
-      if (Math.abs(credits.used + credits.freeze + credits.remaining - credits.total) > 0.01) {
-        throw new Error(`account ${result.org} does not add up: ${credits.used} + ${credits.freeze} + ${credits.remaining} != ${credits.total}`)
+      // Every resource's parts must still account for its whole allowance: the
+      // page prints them side by side, so a gap between them is a wrong page.
+      for (const [name, resource] of Object.entries({ credits, dev, ci })) {
+        if (Math.abs(resource.used + resource.freeze + resource.remaining - resource.total) > 0.01) {
+          throw new Error(
+            `account ${result.org} ${name} does not add up:`
+            + ` ${resource.used} + ${resource.freeze} + ${resource.remaining} != ${resource.total}`,
+          )
+        }
       }
       console.log(
         `live ${result.org}: credits used ${credits.used} / ${credits.total}`
         + ` (frozen ${credits.freeze}, actual ${credits.actual}, ${credits.percent.toFixed(1)}%, ${credits.remaining} left)`
-        + ` · dev ${dev.used} / ${dev.total} core-h`
-        + (ci.total > 0 ? ` · ci ${ci.used} / ${ci.total} core-h` : ''),
+        + ` · dev ${dev.actual} / ${dev.total} core-h (frozen ${dev.freeze})`
+        + (ci.total > 0 ? ` · ci ${ci.actual} / ${ci.total} core-h (frozen ${ci.freeze})` : ''),
       )
     }
     step('live quota read succeeded for every account', read.body.results.map(r => r.org))

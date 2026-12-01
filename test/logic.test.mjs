@@ -49,12 +49,47 @@ test('normalize keeps booked usage apart from actual usage', () => {
   assert.equal(snapshot.credits.remaining, 1396.52)
   // The percentage is the actual share, not the booked one: 5769.48 / 7166.
   assert.ok(Math.abs(snapshot.credits.percent - 80.51) < 0.01, String(snapshot.credits.percent))
-  // dev: 63360000 s = 17600 h; 4188868 s = 1163.574 h (rounded to 3 decimals).
+  // dev: 63360000 s = 17600 h; 4188868 s = 1163.574 h booked and 75604 s =
+  // 21.0011 h frozen. Each field is rounded on its own before it is summed, so
+  // actual is 1163.574 + 21.001 = 1184.575 and remaining is 16415.425.
   assert.equal(snapshot.dev.total, 17600)
   assert.equal(snapshot.dev.used, 1163.574)
-  // ci: 576000 s = 160 h.
+  assert.equal(snapshot.dev.freeze, 21.001)
+  assert.equal(snapshot.dev.actual, 1184.575)
+  assert.equal(snapshot.dev.remaining, 16415.425)
+  // ci: 576000 s = 160 h, all booked — nothing is frozen for CI here.
   assert.equal(snapshot.ci.total, 160)
   assert.equal(snapshot.ci.used, 108.737)
+  assert.equal(snapshot.ci.freeze, 0)
+  assert.equal(snapshot.ci.actual, 108.737)
+  assert.equal(snapshot.ci.remaining, 51.263)
+})
+
+test('core-hours carry frozen time the same way credits do', () => {
+  // CNB freezes a running build's usage in five-minute steps with
+  // `freeze_dev_in_sec` / `freeze_ci_in_sec`; both readings must follow the
+  // same rule as credits, or the page would count one resource and not another.
+  const snapshot = normalize('x', {
+    dev_in_sec: { total: 36000 }, ci_in_sec: { total: 7200 },
+  }, {
+    dev_in_sec: 3600, freeze_dev_in_sec: 1800, ci_in_sec: 0, freeze_ci_in_sec: 600,
+  })
+  assert.equal(snapshot.dev.used, 1)
+  assert.equal(snapshot.dev.freeze, 0.5)
+  assert.equal(snapshot.dev.actual, 1.5)
+  assert.equal(snapshot.dev.remaining, 8.5)
+  // 600 s is a sixth of an hour, which rounds to 0.167 — and the derived figures
+  // are computed from that rounded part, not from the raw second count.
+  assert.equal(snapshot.ci.freeze, 0.167)
+  assert.equal(snapshot.ci.actual, 0.167)
+  assert.equal(snapshot.ci.remaining, 1.833)
+  // Each resource still accounts for its whole allowance.
+  for (const resource of [snapshot.dev, snapshot.ci]) {
+    assert.ok(
+      Math.abs(resource.used + resource.freeze + resource.remaining - resource.total) < 1e-9,
+      String(resource.used + resource.freeze + resource.remaining),
+    )
+  }
 })
 
 test('the two readings and what is left add up to the allowance', () => {
@@ -73,7 +108,11 @@ test('normalize degrades missing resources to zero instead of throwing', () => {
   assert.equal(snapshot.credits.remaining, 0)
   assert.equal(snapshot.credits.percent, 0)
   assert.equal(snapshot.dev.total, 0)
+  assert.equal(snapshot.dev.freeze, 0)
+  assert.equal(snapshot.dev.actual, 0)
   assert.equal(snapshot.ci.total, 0)
+  assert.equal(snapshot.ci.freeze, 0)
+  assert.equal(snapshot.ci.actual, 0)
 })
 
 test('normalize survives a zero allowance without dividing by zero', () => {

@@ -25,8 +25,8 @@ const snapshotOf = (overrides = {}) => ({
   credits: {
     used: 5546.55, total: 7166, remaining: 1396.52, freeze: 222.93, actual: 5769.48, percent: 80.51,
   },
-  dev: { used: 1163.574, total: 17600, remaining: 16436.426 },
-  ci: { used: 109.054, total: 160 },
+  dev: { used: 1163.574, total: 17600, freeze: 21.001, actual: 1184.575, remaining: 16415.425 },
+  ci: { used: 109.054, total: 160, freeze: 0, actual: 109.054, remaining: 50.946 },
   ...overrides,
 })
 
@@ -40,8 +40,8 @@ const RESULTS = [
       credits: {
         used: 0, total: 7166, remaining: 6920.48, freeze: 245.52, actual: 245.52, percent: 3.426,
       },
-      dev: { used: 0.171, total: 17600, remaining: 17599.829 },
-      ci: { used: 0.466, total: 160 },
+      dev: { used: 0.171, total: 17600, freeze: 0, actual: 0.171, remaining: 17599.829 },
+      ci: { used: 0.466, total: 160, freeze: 0, actual: 0.466, remaining: 159.534 },
     }),
   },
 ]
@@ -94,22 +94,20 @@ test('the page renders one card per account, titled by its organization', async 
   assert.ok(textOf(cards[1]).includes('SecondOrg'))
 })
 
-test('a card states booked usage and the actual usage the bar draws, kept apart', async () => {
+test('a card states the whole allowance on one line, the bar naming its own reading', async () => {
   const { tree } = await mountPage()
   const text = textOf(cardOf(tree, 'ExampleOrg')).join(' ')
-  // The booked reading keeps its own number and its own label.
+  // One row, in one order, and every figure named once: what is gone (已用 plus
+  // 冻结), the whole (总额度), and what is left.
   assert.match(text, /已用\s*5,?546\.55/, text)
-  assert.match(text, /\/\s*7,?166/, text)
   assert.match(text, /冻结\s*222\.93/, text)
-  // The actual reading is named, and it is what the bar and the percentage
-  // draw; 剩余 is subtracted from it, not from the booked figure.
-  assert.match(text, /实际用量\s*5,?769\.48/, text)
+  assert.match(text, /总额度\s*7,?166/, text)
   assert.match(text, /剩余\s*1,?396\.52/, text)
   assert.match(text, /80\.5%/, text)
   assert.doesNotMatch(text, /结算中/)
-  // The booked figure must never be labelled as what the bar measures, and the
-  // two readings must not be confused in copy: 已用 does not say 实际用量.
-  assert.doesNotMatch(text, /已用\s*实际用量/)
+  // The one figure the row does not print is the actual usage: it is named by
+  // the bar instead, so the same amount is never labelled twice.
+  assert.equal((text.match(/实际用量/g) ?? []).length, 1, text)
 })
 
 test('the percentage on a card is the actual share, not the booked one', async () => {
@@ -123,12 +121,13 @@ test('the percentage on a card is the actual share, not the booked one', async (
   assert.ok(bar, 'the card has no usage bar')
   assert.equal(bar.props['aria-valuetext'], '80.5%', String(bar.props['aria-valuetext']))
   assert.equal(bar.props['aria-valuenow'], 81, String(bar.props['aria-valuenow']))
+  // The bar says which reading it draws, so it cannot be taken for 已用.
+  assert.match(bar.props['aria-label'], /实际用量/, String(bar.props['aria-label']))
 })
 
-test('a card with nothing frozen does not repeat one number as two readings', async () => {
-  // With no freeze the booked and actual figures are the same amount, so the
-  // card prints it once: a second label for the same number would invent a
-  // distinction that does not exist.
+test('a card with nothing frozen states one used figure and no frozen chip', async () => {
+  // With no freeze the booked and actual figures are the same amount, so the row
+  // prints it once: a 冻结 label would announce nothing was frozen.
   const { tree } = await mountPage(hostStub({
     results: [{
       org: 'ExampleOrg', ok: true,
@@ -142,7 +141,7 @@ test('a card with nothing frozen does not repeat one number as two readings', as
   const text = textOf(cardOf(tree, 'ExampleOrg')).join(' ')
   assert.match(text, /已用\s*10/, text)
   assert.equal(/冻结/.test(text), false, `a zero freeze was named: ${text}`)
-  assert.equal(/实际用量/.test(text), false, `a redundant actual figure was printed: ${text}`)
+  assert.match(text, /总额度\s*100/, text)
   assert.match(text, /剩余\s*90/, text)
   assert.match(text, /10\.0%/, text)
 })
@@ -164,11 +163,22 @@ test('an account whose credits are all frozen still shows its numbers', async ()
   const { tree } = await mountPage()
   const text = textOf(cardOf(tree, 'SecondOrg')).join(' ')
   assert.match(text, /已用\s*0/, text)
-  assert.match(text, /7,?166/, text)
+  assert.match(text, /总额度\s*7,?166/, text)
   assert.match(text, /冻结\s*245\.52/, text)
   // Nothing is booked, yet 3.4% of the allowance is gone — the bar says so.
   assert.match(text, /3\.4%/, text)
   assert.match(text, /剩余\s*6,?920\.48/, text)
+})
+
+test('dev and CI core-hours read the actual amount, frozen time included', async () => {
+  const { tree } = await mountPage()
+  const text = textOf(cardOf(tree, 'ExampleOrg')).join(' ')
+  // 1,163.574 booked + 21.001 frozen = 1,184.575 dev core-hours; CI is all
+  // booked. Both are printed against their allowance, not against the whole.
+  assert.match(text, /开发核时\s*1,?184\.58\s*\/\s*17,?600/, text)
+  assert.match(text, /CI 核时\s*109\.05\s*\/\s*160/, text)
+  // The booked figures must not be what the row prints: 1,163.57 is not shown.
+  assert.doesNotMatch(text, /1,?163\.57/, text)
 })
 
 test('a failed account carries its own reason and a retry, and the others still report', async () => {
@@ -210,11 +220,11 @@ test('the totals card sums both readings and subtracts the actual one', async ()
   const summary = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-summary'))
   const text = textOf(summary).join(' ')
   // 5,546.55 + 0 booked, 222.93 + 245.52 frozen, so 6,015 of 14,332 is really
-  // gone and 8,317 remains. 已用 keeps the booked sum.
-  assert.match(text, /总额度\s*14,?332/, text)
+  // gone and 8,317 remains. 已用 keeps the booked sum; the actual sum is named
+  // by the bar rather than printed a second time.
   assert.match(text, /已用\s*5,?546\.55/, text)
   assert.match(text, /冻结\s*468\.45/, text)
-  assert.match(text, /实际用量\s*6,?015/, text)
+  assert.match(text, /总额度\s*14,?332/, text)
   assert.match(text, /剩余\s*8,?317/, text)
   assert.match(text, /42\.0%/, text)
 })

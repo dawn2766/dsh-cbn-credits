@@ -289,33 +289,31 @@ window.__ModuleLoader__.load({
 .cbcr-summaryTitle { font-size: 13px; line-height: 20px; font-weight: 600; }
 .cbcr-summaryCount { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .cbcr-summaryActions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.cbcr-summaryFigures {
+/* One allowance, its figures on one row: 已用 and 冻结 are what it has been spent
+   on, 总额度 is all of it. 剩余 — the only derived figure here — is pushed to the
+   far end, so the row reads left to right as parts, whole, then what the whole
+   still has. Every card prints the same labels in the same order, so the figures
+   line up from card to card without a grid. */
+.cbcr-figures {
   display: flex;
   align-items: baseline;
   gap: 16px;
   flex-wrap: wrap;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
 }
-.cbcr-summaryPct { margin-left: auto; }
-/* The totals card's actual-usage line: the same shape as a card's caption, so
-   the two bars are read the same way. */
-.cbcr-summaryActual {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin: 1px 0 -2px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.cbcr-summaryActualLabel { color: var(--dsw-alias-label-tertiary); }
-.cbcr-summaryActualVal { color: var(--dsw-alias-label-primary); font-weight: 510; }
-.cbcr-summaryActualLeft { color: var(--dsw-alias-label-tertiary); }
+.cbcr-figure { display: inline-flex; align-items: baseline; gap: 4px; }
+.cbcr-figureLabel { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.cbcr-figureVal { font-size: 14px; line-height: 20px; font-weight: 510; color: var(--dsw-alias-label-primary); }
+/* Pushed to the far end: it is the answer to the row, not a fourth part of it. */
+.cbcr-figureLeft { margin-left: auto; }
+/* The bar's row: the word that names what it draws, the bar, then the share.
+   The label comes first because a bar means nothing until it is named — and it
+   is the only thing on the card that says which reading the bar is a picture
+   of, since 已用 and 实际用量 are two different numbers of one allowance. */
+.cbcr-bar { display: flex; align-items: center; gap: 8px; }
+.cbcr-barLabel { flex: none; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.cbcr-bar .cbcr-meter { flex: 1 1 auto; }
+.cbcr-barPct { flex: none; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
 .cbcr-summaryEmpty { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cbcr-summaryAsOf { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .cbcr-summaryHead .cbcr-summaryActions { margin-left: auto; }
@@ -336,34 +334,6 @@ window.__ModuleLoader__.load({
 .cbcr-cardBody { display: flex; flex-direction: column; gap: 6px; }
 .cbcr-cardError { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-state-error-primary); }
 .cbcr-cardLoading { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
-/* The amount, its share and what is left share one line; the bar below it is
-   the same reading again in a shape that is read at a glance. */
-.cbcr-amount { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-.cbcr-amountLabel { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-amountMain { font-size: 16px; line-height: 24px; font-weight: 510; }
-.cbcr-amountOf { font-size: 13px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-amountSplit { flex: 1 1 auto; }
-.cbcr-amountPct { flex: none; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-/* The bar's caption line. It sits directly above the bar and carries the only
-   剩余 on the card, so the number and the picture are read together. The label
-   is present whenever 实际用量 differs from 已用: it is what tells the reader
-   which of the two numbers above the bar is being drawn. */
-.cbcr-actual {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex-wrap: wrap;
-  /* Pulled toward the bar it explains rather than the row above it: with the
-     card's 6px gap, this reads as caption-plus-picture, not as a third row. */
-  margin: 1px 0 -2px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.cbcr-actualLabel { color: var(--dsw-alias-label-tertiary); }
-.cbcr-actualVal { color: var(--dsw-alias-label-primary); font-weight: 510; }
-.cbcr-actualLeft { color: var(--dsw-alias-label-tertiary); }
 .cbcr-meter {
   position: relative;
   height: 4px;
@@ -379,8 +349,20 @@ window.__ModuleLoader__.load({
 }
 .cbcr-meterFill[data-tone="warn"] { background: var(--dsw-alias-state-warn-primary); }
 .cbcr-meterFill[data-tone="danger"] { background: var(--dsw-alias-state-error-primary); }
-.cbcr-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
-.cbcr-metaGroup { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+/* 开发核时 and CI 核时: separate allowances in separate units on one quiet line,
+   each actual-against-whole. They are second-order readings, so they stay at
+   caption weight and never compete with the credit row above. */
+.cbcr-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cbcr-metaItem { display: inline-flex; align-items: baseline; gap: 4px; }
+.cbcr-metaLabel { color: var(--dsw-alias-label-tertiary); }
 .cbcr-metaVal { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
 .cbcr-empty {
   display: flex;
@@ -1028,19 +1010,20 @@ window.__ModuleLoader__.load({
      *   实际用量  booked plus frozen: what the account has really consumed, and
      *            the only reading the bar, the percentage and 剩余 answer to.
      *
-     * So the first line is the booked figure with what is frozen beside it, the
-     * second line is the actual figure with what is left, and the bar sits
-     * directly under the line it draws. Reading down: components, result,
-     * picture. When nothing is frozen the two figures are the same number, so
-     * the frozen chip and the actual figure are left out rather than printing
-     * the same amount twice — there is no distinction to make then.
+     * So the card is three rows and no more: one row of figures — 已用, 冻结 when
+     * it is not zero, 总额度, with 剩余 at the far end — then the bar's row, which
+     * names 实际用量 on its left and carries the percentage on its right, then a
+     * quiet line for 开发核时 and CI 核时. The bar is the only place the actual
+     * figure is named: it is 已用 + 冻结 on sight, so printing it as a fifth
+     * number would only lengthen the row. When nothing is frozen the two
+     * readings are the same number, so 冻结 is left out rather than printing a
+     * zero to explain a distinction that does not exist.
      */
     function AccountCard({ account, result, reading, busy, t, onEdit, onRemove, onRetry }) {
       const snapshot = result?.ok === true ? result.snapshot : undefined
       const credits = snapshot?.credits
       const percent = credits?.percent ?? 0
       const freeze = Number(credits?.freeze) || 0
-      const actual = Number(credits?.actual) || 0
       const failed = result !== undefined && result.ok !== true
       return div('cbcr-card', { 'data-org': account.org },
         div('cbcr-cardHead', null,
@@ -1068,52 +1051,66 @@ window.__ModuleLoader__.load({
             : snapshot === undefined
               ? h('p', { className: 'cbcr-cardLoading' }, t(reading ? 'reading' : 'loading'))
               : [
-                  // The booked reading, plus the part of it that is only in
-                  // flight. Without a freeze these two are one figure, and the
-                  // frozen chip would name the same number twice.
-                  div('cbcr-amount', { key: 'amount' },
-                    h('span', { className: 'cbcr-amountLabel' }, t('used')),
-                    h('span', { className: 'cbcr-amountMain' }, amount(credits.used)),
-                    h('span', { className: 'cbcr-amountOf' }, `/ ${amount(credits.total)}`),
-                    freeze > 0
-                      ? h('span', { className: 'cbcr-amountOf', title: t('freezeHint') },
-                          `· ${t('freeze')} ${amount(freeze)}`)
-                      : null,
-                  ),
-                  // The bar's own caption, directly above it: the reading the bar
-                  // draws, what that reading leaves, and the share. 实际用量 is
-                  // named in words whenever it differs from 已用, so the bar can
-                  // never be taken for a picture of the booked figure.
-                  div('cbcr-actual', { key: 'actual' },
-                    freeze > 0
-                      ? [
-                          h('span', { key: 'label', className: 'cbcr-actualLabel', title: t('actualHint') }, t('actual')),
-                          h('span', { key: 'value', className: 'cbcr-actualVal' }, amount(actual)),
-                        ]
-                      : null,
-                    h('span', { key: 'left', className: 'cbcr-actualLeft' },
-                      `${t('remaining')} ${amount(credits.remaining)}`),
-                    h('span', { key: 'split', className: 'cbcr-amountSplit' }),
-                    credits.total > 0
-                      ? h('span', { key: 'pct', className: 'cbcr-amountPct' },
-                          t('percent').replace('{value}', percent.toFixed(1)))
-                      : null,
-                  ),
-                  credits.total > 0
-                    ? h(Meter, {
-                        key: 'meter',
-                        percent,
-                        label: `${account.org} ${t('credits')} ${t('actual')}`,
-                        t,
-                      })
-                    : null,
-                  div('cbcr-meta', { key: 'meta' },
-                    div('cbcr-metaGroup', null,
-                      h('span', null, `${t('dev')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.dev.used)} / ${amount(snapshot.dev.total)}`)),
-                      snapshot.ci.total > 0
-                        ? h('span', null, `${t('ci')} `, h('span', { className: 'cbcr-metaVal' }, `${amount(snapshot.ci.used)} / ${amount(snapshot.ci.total)}`))
-                        : null,
+                  // The allowance on one line: 已用 and 冻结 are the parts that
+                  // are gone, 总额度 is the whole, and 剩余 sits at the far end
+                  // as the answer. Every figure keeps the same label-then-value
+                  // shape, so the row reads as a table row and lines up from
+                  // card to card. 冻结 appears only when something is frozen: a
+                  // "冻结 0" would announce nothing.
+                  div('cbcr-figures', { key: 'figures' },
+                    h('span', { key: 'used', className: 'cbcr-figure' },
+                      h('span', { className: 'cbcr-figureLabel' }, t('used')),
+                      h('span', { className: 'cbcr-figureVal' }, amount(credits.used)),
                     ),
+                    freeze > 0
+                      ? h('span', { key: 'freeze', className: 'cbcr-figure' },
+                          h('span', { className: 'cbcr-figureLabel', title: t('freezeHint') }, t('freeze')),
+                          h('span', { className: 'cbcr-figureVal' }, amount(freeze)),
+                        )
+                      : null,
+                    h('span', { key: 'total', className: 'cbcr-figure' },
+                      h('span', { className: 'cbcr-figureLabel' }, t('summaryTotal')),
+                      h('span', { className: 'cbcr-figureVal' }, amount(credits.total)),
+                    ),
+                    h('span', { key: 'left', className: 'cbcr-figure cbcr-figureLeft' },
+                      h('span', { className: 'cbcr-figureLabel' }, t('remaining')),
+                      h('span', { className: 'cbcr-figureVal' }, amount(credits.remaining)),
+                    ),
+                  ),
+                  // The bar's own row: it names the reading it draws on the left,
+                  // draws it across the middle, and puts the share on the right.
+                  // 实际用量 is the only word here, and it is what settles which
+                  // of the figures above the bar is being pictured.
+                  credits.total > 0
+                    ? div('cbcr-bar', { key: 'bar' },
+                        h('span', { className: 'cbcr-barLabel', title: t('actualHint') }, t('actual')),
+                        h(Meter, {
+                          percent,
+                          label: `${account.org} ${t('credits')} ${t('actual')}`,
+                          t,
+                        }),
+                        h('span', { className: 'cbcr-barPct' },
+                          t('percent').replace('{value}', percent.toFixed(1))),
+                      )
+                    : null,
+                  // 开发核时 and CI 核时 are separate allowances in separate
+                  // units, so they never join the credit row. Both read the same
+                  // way — actual against the whole — and each keeps its share
+                  // beside it. Same label-then-value shape as the credit figures
+                  // so the eye scans one column of numbers down the card.
+                  div('cbcr-meta', { key: 'meta' },
+                    h('span', { className: 'cbcr-metaItem' },
+                      h('span', { className: 'cbcr-metaLabel' }, t('dev')),
+                      h('span', { className: 'cbcr-metaVal' },
+                        `${amount(snapshot.dev.actual)} / ${amount(snapshot.dev.total)}`),
+                    ),
+                    snapshot.ci.total > 0
+                      ? h('span', { className: 'cbcr-metaItem' },
+                          h('span', { className: 'cbcr-metaLabel' }, t('ci')),
+                          h('span', { className: 'cbcr-metaVal' },
+                            `${amount(snapshot.ci.actual)} / ${amount(snapshot.ci.total)}`),
+                        )
+                      : null,
                   ),
                 ],
         ),
@@ -1219,36 +1216,35 @@ window.__ModuleLoader__.load({
         settled === 0
           ? h('p', { className: 'cbcr-summaryEmpty', role: 'status' }, t('summaryNoReading'))
           : [
-              // The booked reading and what is frozen: the parts the actual
-              // figure is made of, each named. 剩余 is not here — it answers to
-              // the actual reading, so it belongs on the line below.
-              div('cbcr-summaryFigures', { key: 'figures' },
-                h('span', { key: 'total' },
-                  `${t('summaryTotal')} `,
-                  h('span', { className: 'cbcr-metaVal' }, amount(total)),
+              // The same one row as an account card, so the totals are read the
+              // same way: parts that are gone, the whole, then what is left.
+              div('cbcr-figures', { key: 'figures' },
+                h('span', { key: 'used', className: 'cbcr-figure' },
+                  h('span', { className: 'cbcr-figureLabel' }, t('summaryUsed')),
+                  h('span', { className: 'cbcr-figureVal' }, amount(used)),
                 ),
-                h('span', { key: 'used' },
-                  `${t('summaryUsed')} `,
-                  h('span', { className: 'cbcr-metaVal' }, amount(used)),
+                freeze > 0
+                  ? h('span', { key: 'freeze', className: 'cbcr-figure' },
+                      h('span', { className: 'cbcr-figureLabel', title: t('freezeHint') }, t('freeze')),
+                      h('span', { className: 'cbcr-figureVal' }, amount(freeze)),
+                    )
+                  : null,
+                h('span', { key: 'total', className: 'cbcr-figure' },
+                  h('span', { className: 'cbcr-figureLabel' }, t('summaryTotal')),
+                  h('span', { className: 'cbcr-figureVal' }, amount(total)),
                 ),
-                h('span', { key: 'freeze', title: t('freezeHint') },
-                  `${t('freeze')} `,
-                  h('span', { className: 'cbcr-metaVal' }, amount(freeze)),
+                h('span', { key: 'left', className: 'cbcr-figure cbcr-figureLeft' },
+                  h('span', { className: 'cbcr-figureLabel' }, t('summaryLeft')),
+                  h('span', { className: 'cbcr-figureVal' }, amount(total - actual)),
                 ),
-              ),
-              // The result the bar draws, labelled in words, with the amount it
-              // leaves and the share. Same shape as an account card, so the two
-              // bars are read the same way.
-              div('cbcr-summaryActual', { key: 'actual' },
-                h('span', { className: 'cbcr-summaryActualLabel', title: t('actualHint') }, t('actual')),
-                h('span', { className: 'cbcr-summaryActualVal' }, amount(actual)),
-                h('span', { className: 'cbcr-summaryActualLeft' },
-                  `${t('summaryLeft')} ${amount(total - actual)}`),
-                h('span', { className: 'cbcr-summaryPct' },
-                  t('percent').replace('{value}', percent.toFixed(1))),
               ),
               total > 0
-                ? h(Meter, { key: 'meter', percent, label: `${t('summary')} ${t('credits')} ${t('actual')}`, t })
+                ? div('cbcr-bar', { key: 'bar' },
+                    h('span', { className: 'cbcr-barLabel', title: t('actualHint') }, t('actual')),
+                    h(Meter, { percent, label: `${t('summary')} ${t('credits')} ${t('actual')}`, t }),
+                    h('span', { className: 'cbcr-barPct' },
+                      t('percent').replace('{value}', percent.toFixed(1))),
+                  )
                 : null,
             ],
       )

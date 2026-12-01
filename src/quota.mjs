@@ -108,6 +108,30 @@ const credits = value => (Number(value) || 0) / 1000
 const coreHours = value => (Number(value) || 0) / 3600
 
 /**
+ * One resource's two readings, folded into the whole.
+ *
+ * The parts are rounded first and the derived figures are computed from the
+ * rounded parts, never from the raw seconds or milli-credits. Rounding last
+ * would let a printed 已用 plus a printed 冻结 miss the printed 实际用量 by a
+ * thousandth, and on a page whose whole job is to make three numbers add up,
+ * that thousandth is a wrong answer. Derived from the parts, the identity holds
+ * exactly at the precision the page prints.
+ *
+ * @param {number} total - the allowance.
+ * @param {number} booked - booked usage.
+ * @param {number} frozen - usage in flight.
+ * @returns {{ used: number, total: number, freeze: number, actual: number, remaining: number }}
+ *   the reading, every figure rounded to three decimals.
+ */
+function reading(total, booked, frozen) {
+  const used = round(booked)
+  const freeze = round(frozen)
+  const whole = round(total)
+  const actual = round(used + freeze)
+  return { used, total: whole, freeze, actual, remaining: round(whole - actual) }
+}
+
+/**
  * Fold the two payloads into one flat, unit-normalized snapshot.
  *
  * One allowance, two readings, deliberately kept apart:
@@ -120,6 +144,14 @@ const coreHours = value => (Number(value) || 0) / 3600
  * figures always account for the whole allowance: used + freeze + remaining
  * equals total, so no credit is counted twice and none goes missing.
  *
+ * 开发核时 and CI 核时 carry the same two readings, from the same fields:
+ * `freeze_dev_in_sec` and `freeze_ci_in_sec` are frozen core-hours, and
+ * `remaining` for each answers to the actual figure exactly as credits do. CNB
+ * freezes a build's usage in five-minute steps while it runs and books it when
+ * it ends, so a busy machine shows core-hours in flight the same way it shows
+ * frozen credits. A resource CNB does not report stays at 0 and is left off the
+ * page rather than shown as an empty allowance.
+ *
  * Missing fields degrade to 0 rather than throwing: CNB omits resources an
  * account does not have.
  * @param {string} org - organization slug.
@@ -130,37 +162,36 @@ const coreHours = value => (Number(value) || 0) / 3600
  *   credits: {
  *     used: number, total: number, remaining: number, freeze: number, actual: number, percent: number,
  *   },
- *   dev: { used: number, total: number, remaining: number },
- *   ci: { used: number, total: number },
+ *   dev: { used: number, total: number, freeze: number, actual: number, remaining: number },
+ *   ci: { used: number, total: number, freeze: number, actual: number, remaining: number },
  * }} the normalized snapshot.
  */
 export function normalize(org, quota = {}, volume = {}) {
   const allowance = quota ?? {}
   const usage = volume ?? {}
-  const totalCredits = credits(allowance.credit_in_milli?.total)
-  const bookedCredits = credits(usage.credit_in_milli)
-  const frozenCredits = credits(usage.freeze_credit_in_milli)
-  const actualCredits = bookedCredits + frozenCredits
-  const totalDev = coreHours(allowance.dev_in_sec?.total)
-  const usedDev = coreHours(usage.dev_in_sec)
-  const totalCi = coreHours(allowance.ci_in_sec?.total)
-  const usedCi = coreHours(usage.ci_in_sec)
+  const credit = reading(
+    credits(allowance.credit_in_milli?.total),
+    credits(usage.credit_in_milli),
+    credits(usage.freeze_credit_in_milli),
+  )
   return {
     org,
     credits: {
-      used: round(bookedCredits),
-      total: round(totalCredits),
-      remaining: round(totalCredits - actualCredits),
-      freeze: round(frozenCredits),
-      actual: round(actualCredits),
-      percent: totalCredits > 0 ? (actualCredits / totalCredits) * 100 : 0,
+      ...credit,
+      percent: credit.total > 0 ? (credit.actual / credit.total) * 100 : 0,
     },
-    dev: {
-      used: round(usedDev),
-      total: round(totalDev),
-      remaining: round(totalDev - usedDev),
-    },
-    ci: { used: round(usedCi), total: round(totalCi) },
+    dev: reading(
+      coreHours(allowance.dev_in_sec?.total),
+      coreHours(usage.dev_in_sec),
+      coreHours(usage.freeze_dev_in_sec),
+    ),
+    ci: reading(
+      coreHours(allowance.ci_in_sec?.total),
+      coreHours(usage.ci_in_sec),
+      // A frozen field CNB does not send is zero, not a reason to drop the row:
+      // the resource is still measured, it just has nothing in flight.
+      coreHours(usage.freeze_ci_in_sec),
+    ),
   }
 }
 
