@@ -13,7 +13,7 @@
  * `DSH_THEME_ROOT` still overrides the location when the install is somewhere
  * this cannot derive.
  *
- * @module dsh-cbn-credits/scripts/check-theme
+ * @module dsh-cnb-credits/scripts/check-theme
  */
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs'

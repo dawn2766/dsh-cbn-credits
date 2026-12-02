@@ -10,7 +10,7 @@
  * Failures carry a stable `code`; the page owns the wording, so one Host can
  * serve every locale without hard-coding a sentence.
  *
- * @module dsh-cbn-credits/accounts
+ * @module dsh-cnb-credits/accounts
  */
 
 /** A CNB organization slug as it appears in an `org/repo` path. */

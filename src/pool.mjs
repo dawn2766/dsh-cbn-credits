@@ -13,7 +13,7 @@
  * The key never leaves the Host: {@link PoolStore.publicState} is the only shape
  * that crosses into the browser, and it carries a `hasKey` flag rather than a value.
  *
- * @module dsh-cbn-credits/pool
+ * @module dsh-cnb-credits/pool
  */
 
 import { ORIGIN_MAX, isOrigin } from './origins.mjs'

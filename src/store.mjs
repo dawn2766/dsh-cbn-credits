@@ -1,5 +1,5 @@
 /**
- * Durable account storage for the CBN credits plugin.
+ * Durable account storage for the CNB credits plugin.
  *
  * One credential record holds the whole document, so an edit is one atomic
  * write and a read never sees a half-written list. The record lives in the
@@ -10,7 +10,7 @@
  * The token stays on the Host: {@link AccountStore.publicState} is the only
  * shape that crosses into the browser.
  *
- * @module dsh-cbn-credits/store
+ * @module dsh-cnb-credits/store
  */
 
 import { publicAccount, readAccountList } from './accounts.mjs'

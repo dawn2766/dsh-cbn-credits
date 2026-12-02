@@ -1,4 +1,4 @@
-# dsh-cbn-credits profile patch layer.
+# dsh-cnb-credits profile patch layer.
 #
 # One entry mounts the Host half: the account store, the relay-pool record and
 # the same-origin route the page calls. The browser half is picked up by
@@ -15,12 +15,12 @@
 #
 # Override only what you need. A profile row naming the same id REPLACES this
 # entry's config wholesale — the loader assigns the field rather than merging.
-#   - id: cbn-credits
+#   - id: cnb-credits
 #     config:
 #       base: https://api.cnb.cool
 - insert:
-    - id: cbn-credits
-      name: 'dsh-cbn-credits'
+    - id: cnb-credits
+      name: 'dsh-cnb-credits'
       config:
         # CNB API origin. Leave empty for the public platform; a self-hosted
         # CNB instance names its own origin here.

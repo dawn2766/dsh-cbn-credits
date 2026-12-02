@@ -1,10 +1,10 @@
-# dsh-cbn-credits
+# dsh-cnb-credits
 
-在 DeepSeek Harness 的 **设置** 里提供 **CBN 额度**页：把多个 CBN 账号（一个账号对应一个组织）的 AI 积分、开发核时与 CI 核时列在一起，显示各自的已用量与总量，并可在页内添加、编辑、移除；同一页还给出中转服务**调用链路**的当前账号与优先级。
+在 DeepSeek Harness 的 **设置** 里提供 **CNB 额度**页：把多个 CNB 账号（一个账号对应一个组织）的 AI 积分、开发核时与 CI 核时列在一起，显示各自的已用量与总量，并可在页内添加、编辑、移除；同一页还给出中转服务**调用链路**的当前账号与优先级。
 
 ## 为什么
 
-CBN 的 AI 积分、开发核时、CI 核时按组织各自计量，平台页面也按组织分开。账号多于一个时，想确认「现在还能用多少」要逐个登录查看。插件把这件事收进一页：一次请求读完全部账号，何时刷新由用户决定。
+CNB 的 AI 积分、开发核时、CI 核时按组织各自计量，平台页面也按组织分开。账号多于一个时，想确认「现在还能用多少」要逐个登录查看。插件把这件事收进一页：一次请求读完全部账号，何时刷新由用户决定。
 
 **一个组织就是一个账号**：CNB 按组织计量，组织就是这条记录的身份。
 
@@ -48,10 +48,10 @@ CNB 的 AI 积分有两种读法，插件两个都给，并让它们各自待在
 在 DSH 的 **设置 → 插件 → 添加插件** 中填入仓库地址：
 
 ```text
-https://github.com/dawn2766/dsh-cbn-credits
+https://github.com/dawn2766/dsh-cnb-credits
 ```
 
-安装后，插件列表出现 `dsh-cbn-credits`，设置面板左侧导航多出 **CBN 额度**。
+安装后，插件列表出现 `dsh-cnb-credits`，设置面板左侧导航多出 **CNB 额度**。
 
 ### 从本地目录安装
 
@@ -59,7 +59,7 @@ https://github.com/dawn2766/dsh-cbn-credits
 
 ## 使用
 
-打开 **设置 → CBN 额度** 时读取一次：一次请求同时取回账号列表与全部额度。
+打开 **设置 → CNB 额度** 时读取一次：一次请求同时取回账号列表与全部额度。
 
 ### 添加账号
 
@@ -102,7 +102,7 @@ https://github.com/dawn2766/dsh-cbn-credits
 
 ### 调用链路
 
-中转服务可以把多个账号的 AI 积分汇到**一个系统级 API Key** 后面，按优先级依次消耗。这一页是一张紧凑卡片，标题 **CBN 调用链路**：
+中转服务可以把多个账号的 AI 积分汇到**一个系统级 API Key** 后面，按优先级依次消耗。这一页是一张紧凑卡片，标题 **CNB 调用链路**：
 
 - 卡片顶部显示 **当前在用 <组织>**，即这一刻在消耗额度的账号。
 - 下方每行一个账号，**行序即优先级**，最上面优先级最高。
@@ -129,7 +129,7 @@ https://github.com/dawn2766/dsh-cbn-credits
 插件配置只有一项，在 `cordis.patch.yml`：
 
 ```yaml
-- id: cbn-credits
+- id: cnb-credits
   config:
     base: ''            # CNB API 源，留空用 https://api.cnb.cool
 ```
@@ -138,11 +138,11 @@ https://github.com/dawn2766/dsh-cbn-credits
 
 ## 数据存放
 
-账号列表与令牌写入 Harness 凭据库的一条记录 `dsh-cbn-credits/accounts`（默认落在 `~/.dsh/.credentials.yaml`，仅本机用户可读）；系统级 Key 与中转地址单独一条 `dsh-cbn-credits/pool`：
+账号列表与令牌写入 Harness 凭据库的一条记录 `dsh-cnb-credits/accounts`（默认落在 `~/.dsh/.credentials.yaml`，仅本机用户可读）；系统级 Key 与中转地址单独一条 `dsh-cnb-credits/pool`：
 
 ```yaml
 records:
-  dsh-cbn-credits/accounts:
+  dsh-cnb-credits/accounts:
     kind: grant
     payload:
       base: ''
@@ -151,7 +151,7 @@ records:
           token: '<CNB 个人访问令牌>'
         - org: other-org
           token: '<CNB 个人访问令牌>'
-  dsh-cbn-credits/pool:       # 调用链路：独立记录，改它不影响账号
+  dsh-cnb-credits/pool:       # 调用链路：独立记录，改它不影响账号
     kind: grant
     payload:
       baseUrl: 'https://relay.example.com'
@@ -190,7 +190,7 @@ Host 集成测试使用临时目录中的凭据副本，不碰真实凭据文件
 - 只读额度：不修改额度、不创建工作区、不触碰模型配置。
 - 额度口径与平台页面一致：按组织各自的计费周期、按根组织累计。
 - 一次最多 24 个账号。整页刷新分 4 路并发读取，最多同时占用 8 条到 CNB 的连接，不会因为打开页面而自己撞上源站的速率限制。
-- 页面通过本机 Host 的 `POST /__dsh-cbn-credits/api` 读取。该路由对每个请求向 DSH 的 `connection.requestRejection` 申请准入（Host/Origin 围栏 + 浏览器会话鉴权），拿不到围栏时直接拒绝（`503`）。读取用 `GET` / `POST`，写入只接受 `POST`。非 2xx 响应会带回稳定错误码（`unknown-operation`、`method-not-allowed`、`bad-json`、`body-too-large`、`no-credentials`），页面据此说清原因，而不是一律归咎于「连不上本机服务」。
+- 页面通过本机 Host 的 `POST /__dsh-cnb-credits/api` 读取。该路由对每个请求向 DSH 的 `connection.requestRejection` 申请准入（Host/Origin 围栏 + 浏览器会话鉴权），拿不到围栏时直接拒绝（`503`）。读取用 `GET` / `POST`，写入只接受 `POST`。非 2xx 响应会带回稳定错误码（`unknown-operation`、`method-not-allowed`、`bad-json`、`body-too-large`、`no-credentials`），页面据此说清原因，而不是一律归咎于「连不上本机服务」。
 - 凭据库按请求解析：即使凭据服务在本插件之后才激活，页面也能正常读写，不需要重启。
 - API 源只能是 `https:`（回环地址除外），且只来自插件配置，请求方无法指定；已存令牌不会被发往调用方给出的地址。上游请求不跟随重定向（`redirect: 'error'`），令牌不会随 3xx 跳到另一个主机。
 - 调用链路只读当前账号与优先级、并按用户操作改这两项；页面不聚合计数、不伪造额度，也不依据本地数据自动切号。

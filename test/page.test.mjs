@@ -206,7 +206,7 @@ test('the page title stands alone and the list actions live in the totals card',
   const page = elementsOf(tree).find(element => element.props.role === 'region')
   const head = page.children.find(child => child !== null && String(child.props?.className).includes('cbcr-head'))
   assert.ok(head, 'the page has no title block')
-  assert.deepEqual(textOf(head), ['CBN 额度'], 'the title row carries more than the title')
+  assert.deepEqual(textOf(head), ['CNB 额度'], 'the title row carries more than the title')
   // The count and the two page actions belong to the list, so they are inside
   // its own head rather than a toolbar of their own.
   const summary = elementsOf(tree).find(element => String(element.props.className).includes('cbcr-summary'))
@@ -345,12 +345,12 @@ test('an edit dialog keeps the stored token and hides the organization behind a 
   const disclosure = elementsOf(dialog).find(element => element.props['aria-expanded'] === 'false')
   assert.ok(disclosure, 'the dialog has no disclosure for the organization')
   // Collapsed means the organization field is absent, not merely hidden.
-  assert.deepEqual(inputsOf(dialog).map(input => input.props.id), ['dsh-cbn-credits-field-token'])
+  assert.deepEqual(inputsOf(dialog).map(input => input.props.id), ['dsh-cnb-credits-field-token'])
   press(disclosure)
   const expanded = byRole(await rerender(), 'dialog')
   assert.deepEqual(
     inputsOf(expanded).map(input => input.props.id),
-    ['dsh-cbn-credits-field-token', 'dsh-cbn-credits-field-org'],
+    ['dsh-cnb-credits-field-token', 'dsh-cnb-credits-field-org'],
   )
   // The organization input is pre-filled with the account it edits.
   assert.equal(inputsOf(expanded)[1].props.value, 'SecondOrg')
@@ -463,7 +463,7 @@ test('every dialog can be dismissed without writing anything', async () => {
 
 test('an empty list offers the add action in place of a toolbar', async () => {
   const { tree, rerender } = await mountPage(hostStub({ accounts: [], results: [] }))
-  assert.ok(textOf(tree).includes('还没有添加 CBN 账号'))
+  assert.ok(textOf(tree).includes('还没有添加 CNB 账号'))
   // One add affordance, inside the empty state, not a header button above it.
   const addButtons = elementsOf(tree).filter(
     element => element.type === 'button' && textOf(element).join('').trim() === '添加账号',
@@ -774,7 +774,7 @@ test('an organization error opens the field that holds the answer', async () => 
     const next = byRole(await rerender(), 'dialog')
     const text = textOf(next).join(' ')
     // The organization input is now on screen, and it carries the message.
-    const orgInput = elementsOf(next).find(element => element.props.id === 'dsh-cbn-credits-field-org')
+    const orgInput = elementsOf(next).find(element => element.props.id === 'dsh-cnb-credits-field-org')
     assert.ok(orgInput, `${code}: the organization field stayed folded away`)
     assert.equal(orgInput.props['aria-invalid'], 'true', code)
     const described = orgInput.props['aria-describedby']

@@ -12,7 +12,7 @@
  * truncated dictionary. Quoted strings are skipped while counting, so a brace or
  * an escaped quote inside a sentence is just text.
  *
- * @module dsh-cbn-credits/scripts/check-locales
+ * @module dsh-cnb-credits/scripts/check-locales
  */
 
 import { readFileSync } from 'node:fs'

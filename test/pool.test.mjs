@@ -87,7 +87,7 @@ test('an unconfigured pool invites the operator to import a key', async () => {
   const panel = panelOf(tree)
   assert.ok(panel, 'the call-chain panel renders')
   assert.equal(panel.props['data-pool'], 'unconfigured')
-  assert.ok(textOf(panel).includes('CBN 调用链路'))
+  assert.ok(textOf(panel).includes('CNB 调用链路'))
   assert.ok(textOf(panel).includes('还没有导入系统级 API Key'))
   assert.ok(button(panel, '导入系统级 Key'))
 })

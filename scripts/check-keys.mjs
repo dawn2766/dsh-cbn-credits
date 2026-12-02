@@ -6,7 +6,7 @@
  * runtime, and a key no call site reaches is dead copy nobody notices. This
  * parses the two dictionary literals and the call sites out of the source.
  *
- * @module dsh-cbn-credits/scripts/check-keys
+ * @module dsh-cnb-credits/scripts/check-keys
  */
 
 import { readFileSync } from 'node:fs'

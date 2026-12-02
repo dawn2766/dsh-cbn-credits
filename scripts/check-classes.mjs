@@ -7,7 +7,7 @@
  * the element simply renders unstyled. This pairs the two, ignoring the
  * keyframe names that only the stylesheet itself refers to.
  *
- * @module dsh-cbn-credits/scripts/check-classes
+ * @module dsh-cnb-credits/scripts/check-classes
  */
 
 import { readFileSync } from 'node:fs'

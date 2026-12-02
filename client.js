@@ -1,10 +1,10 @@
-// dsh-cbn-credits — browser half.
+// dsh-cnb-credits — browser half.
 //
-// Loaded by dsh-client-modules at /plugins/dsh-cbn-credits/client.js and run
+// Loaded by dsh-client-modules at /plugins/dsh-cnb-credits/client.js and run
 // through the module loader's lazy-CJS table. `react` and `react-dom` resolve
 // to the shell's own instances, so no copy is installed here.
 //
-// The page never holds a CNB token: /__dsh-cbn-credits/api is the Host's own
+// The page never holds a CNB token: /__dsh-cnb-credits/api is the Host's own
 // route, and it returns only booleans and public account facts. Reads happen on
 // mount and on an explicit refresh — there is no polling timer, so the page
 // costs nothing while it sits open.
@@ -14,16 +14,16 @@
 // behave: a confirmation is a modal with a title, a consequence sentence and
 // Cancel/Confirm, never an inline two-press button.
 window.__ModuleLoader__.load({
-  id: 'dsh-cbn-credits',
+  id: 'dsh-cnb-credits',
   factory(require) {
     const React = require('react')
     const { createPortal } = require('react-dom')
     const h = React.createElement
 
     /** Locale namespace this page registers. */
-    const NS = 'dsh-cbn-credits'
+    const NS = 'dsh-cnb-credits'
     /** Host route the page calls. Absolute, so a mount prefix cannot move it. */
-    const ROUTE = '/__dsh-cbn-credits/api'
+    const ROUTE = '/__dsh-cnb-credits/api'
     /**
      * How long the page waits for the Host, in milliseconds.
      *
@@ -33,15 +33,15 @@ window.__ModuleLoader__.load({
      */
     const CALL_TIMEOUT_MS = 25_000
     /** Settings section id; its nav row sits right after Account. */
-    const SECTION_ID = 'dsh-cbn-credits'
+    const SECTION_ID = 'dsh-cnb-credits'
     /** Organization grammar, mirroring the Host's admission rule. */
     const ORG_GRAMMAR = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
     /** Keyboard-reachable nodes inside a dialog, in document order. */
     const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
 
     const zh = {
-      nav: 'CBN 额度',
-      title: 'CBN 额度',
+      nav: 'CNB 额度',
+      title: 'CNB 额度',
       summary: '全部账号',
       summaryTotal: '总额度',
       summaryUsed: '已用',
@@ -54,7 +54,7 @@ window.__ModuleLoader__.load({
       add: '添加账号',
       loading: '读取中…',
       reading: '读取中…',
-      addTitle: '添加 CBN 账号',
+      addTitle: '添加 CNB 账号',
       addDescription: '只需要 CNB 个人访问令牌。组织由令牌自动识别，一个组织就是一项额度。',
       editTitle: '编辑账号',
       editDescription: '正在编辑「{org}」，改动写入本机记录。',
@@ -85,7 +85,7 @@ window.__ModuleLoader__.load({
       ci: 'CI 核时',
       freeze: '冻结',
       freezeHint: 'AI 积分在任务进行中按消耗预冻结，任务结束后才计入已用；这一部分已经包含在实际用量里。',
-      empty: '还没有添加 CBN 账号',
+      empty: '还没有添加 CNB 账号',
       emptyHint: '添加一个账号后，这里会显示它的 AI 积分已用量与总量。',
       loadFailedTitle: '无法读取账号列表',
       loadFailedHint: '已保存的账号不受影响。',
@@ -114,7 +114,7 @@ window.__ModuleLoader__.load({
       errBadJson: '请求内容无法解析，请刷新后重试',
       errAdmission: '本机服务还没准备好接收请求，请稍后重试',
       errGeneric: '操作失败，请重试',
-      poolTitle: 'CBN 调用链路',
+      poolTitle: 'CNB 调用链路',
       poolNotSet: '还没有导入系统级 API Key',
       poolNotSetHint: '填写中转地址与系统级 API Key 后，这里会显示当前在用的账号与优先级。',
       poolImport: '导入系统级 Key',
@@ -159,8 +159,8 @@ window.__ModuleLoader__.load({
     }
 
     const en = {
-      nav: 'CBN credits',
-      title: 'CBN credits',
+      nav: 'CNB credits',
+      title: 'CNB credits',
       summary: 'All accounts',
       summaryTotal: 'Total',
       summaryUsed: 'Used',
@@ -173,7 +173,7 @@ window.__ModuleLoader__.load({
       add: 'Add account',
       loading: 'Reading…',
       reading: 'Reading…',
-      addTitle: 'Add a CBN account',
+      addTitle: 'Add a CNB account',
       addDescription: 'Only the CNB personal access token is needed. The organization is detected from it, and one organization is one allowance.',
       editTitle: 'Edit account',
       editDescription: 'Editing "{org}". Changes are written to this machine\'s record.',
@@ -204,7 +204,7 @@ window.__ModuleLoader__.load({
       ci: 'CI core-hours',
       freeze: 'Frozen',
       freezeHint: 'CNB freezes AI credits from your consumption while a task runs and books them as used only when it ends; they are already part of actual usage.',
-      empty: 'No CBN account yet',
+      empty: 'No CNB account yet',
       emptyHint: 'Add an account and its AI credit usage and allowance appear here.',
       loadFailedTitle: 'Could not read the account list',
       loadFailedHint: 'Saved accounts are unaffected.',
@@ -233,7 +233,7 @@ window.__ModuleLoader__.load({
       errBadJson: 'The request could not be parsed. Reload and try again.',
       errAdmission: 'The local service is not ready for requests yet. Try again in a moment.',
       errGeneric: 'The operation did not complete. Please try again.',
-      poolTitle: 'CBN call chain',
+      poolTitle: 'CNB call chain',
       poolNotSet: 'No system key imported yet',
       poolNotSetHint: 'Add the relay address and system key to see which account is in use and the priority order.',
       poolImport: 'Import system key',
@@ -2536,7 +2536,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(
           () => ctx.locale.register(NS, { zh, en }),
-          'dsh-cbn-credits: dictionaries',
+          'dsh-cnb-credits: dictionaries',
         )
         const t = ctx.locale.bind(NS)
         ctx.effect(() => {
@@ -2545,7 +2545,7 @@ window.__ModuleLoader__.load({
           style.textContent = CSS
           ;(document.head || document.documentElement).appendChild(style)
           return () => { style.remove() }
-        }, 'dsh-cbn-credits: styles')
+        }, 'dsh-cnb-credits: styles')
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: SECTION_ID,

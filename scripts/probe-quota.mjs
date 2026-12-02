@@ -8,7 +8,7 @@
  * Usage:
  *   node scripts/probe-quota.mjs [--credentials <path>] [--org <org>] [--base <url>]
  *
- * @module dsh-cbn-credits/scripts/probe-quota
+ * @module dsh-cnb-credits/scripts/probe-quota
  */
 
 import { readFileSync } from 'node:fs'
@@ -36,7 +36,7 @@ const base = arg('--base', 'https://api.cnb.cool')
 /** @returns {Array<{ org: string, token: string }>} the stored accounts. */
 function loadAccounts() {
   const document = parse(readFileSync(credentialsPath, 'utf8'))
-  const record = document?.records?.['dsh-cbn-credits/accounts']
+  const record = document?.records?.['dsh-cnb-credits/accounts']
   const list = record?.payload?.accounts
   if (!Array.isArray(list)) return []
   return list.map(entry => ({ org: String(entry.org), token: String(entry.token) }))

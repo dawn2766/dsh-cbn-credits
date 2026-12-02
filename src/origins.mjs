@@ -6,7 +6,7 @@
  * agree, or one of them becomes the weak link: a plaintext origin would put a
  * token on the wire, and a request-chosen origin would let a caller redirect it.
  *
- * @module dsh-cbn-credits/origins
+ * @module dsh-cnb-credits/origins
  */
 
 /** Longest accepted origin, in characters. */

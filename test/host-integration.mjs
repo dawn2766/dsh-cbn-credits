@@ -175,7 +175,7 @@ function makeExchange(body, method = 'POST') {
   const chunks = [Buffer.from(JSON.stringify(body), 'utf8')]
   const request = {
     method,
-    url: '/__dsh-cbn-credits/api',
+    url: '/__dsh-cnb-credits/api',
     // A loopback Host, so the stand-in `connection` fence admits the request.
     headers: { host: '127.0.0.1:14066' },
     on(event, handler) {
@@ -237,8 +237,8 @@ try {
   // step reads) are copied through untouched.
   {
     const document = credentials.read()
-    if (document.records !== undefined && document.records['dsh-cbn-credits/pool'] !== undefined) {
-      delete document.records['dsh-cbn-credits/pool']
+    if (document.records !== undefined && document.records['dsh-cnb-credits/pool'] !== undefined) {
+      delete document.records['dsh-cnb-credits/pool']
       credentials.write(document)
     }
   }
@@ -260,7 +260,7 @@ try {
   const { apply } = await import('../index.js')
   apply(context, {})
 
-  const route = services.webServer.routes.get('/__dsh-cbn-credits/api')
+  const route = services.webServer.routes.get('/__dsh-cnb-credits/api')
   if (route === undefined) throw new Error('the plugin registered no route')
   /** @param {Record<string, unknown>} body - request body. */
   const call = async body => {
@@ -351,7 +351,7 @@ try {
     // That keeps the harness runnable against any credential document.
     const victim = first.body.accounts[0].org
     const { request, response } = makeExchange({ op: 'read' }, 'GET')
-    request.url = `/__dsh-cbn-credits/api?op=remove&org=${victim}`
+    request.url = `/__dsh-cnb-credits/api?op=remove&org=${victim}`
     await route.handler(request, response)
     if (response.status !== 405) {
       throw new Error(`a mutating GET answered ${response.status}`)
@@ -411,7 +411,7 @@ try {
   //     the sandbox copy is discarded afterwards either way.
   if (args.live) {
     const document = credentials.read()
-    const stored = document.records['dsh-cbn-credits/accounts'].payload.accounts
+    const stored = document.records['dsh-cnb-credits/accounts'].payload.accounts
       .find(entry => entry.org === seededOrg)
     if (stored === undefined) throw new Error('the seeded account has no stored record')
     const cleared = await call({ op: 'remove', org: stored.org })
@@ -513,14 +513,14 @@ try {
   step('a pool save normalizes the origin and stores the key', saved.body.pool.baseUrl)
 
   const stored = credentials.read()
-  const poolRecord = stored.records['dsh-cbn-credits/pool']
+  const poolRecord = stored.records['dsh-cnb-credits/pool']
   if (poolRecord === undefined) throw new Error('the pool record was not written')
   if (poolRecord.payload.key !== 'sk-harness-system-key-123456') {
     throw new Error('the pool record did not keep the key')
   }
-  const accountRecord = stored.records['dsh-cbn-credits/accounts']
+  const accountRecord = stored.records['dsh-cnb-credits/accounts']
   if (accountRecord === undefined) throw new Error('the pool write destroyed the account record')
-  step('the pool lives in its own record and leaves accounts intact', 'dsh-cbn-credits/pool')
+  step('the pool lives in its own record and leaves accounts intact', 'dsh-cnb-credits/pool')
 
   // The paginated read must still never carry the stored key to the browser.
   const reread = await call({ op: 'pool', action: 'read' })
@@ -537,7 +537,7 @@ try {
   if (addressOnly.body.ok !== true) {
     throw new Error(`an address-only pool edit was refused: ${JSON.stringify(addressOnly.body)}`)
   }
-  if (credentials.read().records['dsh-cbn-credits/pool'].payload.key !== 'sk-harness-system-key-123456') {
+  if (credentials.read().records['dsh-cnb-credits/pool'].payload.key !== 'sk-harness-system-key-123456') {
     throw new Error('an address-only pool edit dropped the stored key')
   }
   if (addressOnly.body.pool.baseUrl !== 'https://ai2.example.com') {
@@ -558,10 +558,10 @@ try {
     throw new Error(`pool forget failed: ${JSON.stringify(forgot.body)}`)
   }
   const afterForget = credentials.read()
-  if (afterForget.records['dsh-cbn-credits/pool'].payload.key !== '') {
+  if (afterForget.records['dsh-cnb-credits/pool'].payload.key !== '') {
     throw new Error('forget did not clear the stored key')
   }
-  if (afterForget.records['dsh-cbn-credits/accounts'] === undefined) {
+  if (afterForget.records['dsh-cnb-credits/accounts'] === undefined) {
     throw new Error('forget removed the account record')
   }
   step('forgetting the pool clears the key and keeps accounts', 'configured=false')
@@ -570,7 +570,7 @@ try {
   // be able to forget the key. A GET carries its input in the query string, which
   // is exactly how the page is instructed not to express a write.
   const poolGet = makeExchange({ op: 'pool', action: 'forget' }, 'GET')
-  poolGet.request.url = '/__dsh-cbn-credits/api?op=pool&action=forget'
+  poolGet.request.url = '/__dsh-cnb-credits/api?op=pool&action=forget'
   await route.handler(poolGet.request, poolGet.response)
   if (poolGet.response.status !== 405) {
     throw new Error(`a mutating pool GET returned ${poolGet.response.status}`)

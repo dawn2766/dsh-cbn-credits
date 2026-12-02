@@ -7,7 +7,7 @@
  *   GET /{org}/-/charge/volume  → consumption
  * Units: `*_in_milli` ÷ 1000 = credits, `*_in_sec` ÷ 3600 = core-hours.
  *
- * @module dsh-cbn-credits/quota
+ * @module dsh-cnb-credits/quota
  */
 
 /** Default CNB API origin. */

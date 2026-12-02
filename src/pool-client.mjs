@@ -12,7 +12,7 @@
  * session, no cookie. It also means the key must never be logged, echoed, or put
  * in a URL — it only ever travels in an `Authorization` header.
  *
- * @module dsh-cbn-credits/pool-client
+ * @module dsh-cnb-credits/pool-client
  */
 
 import { UPSTREAM_TIMEOUT_MS } from './quota.mjs'

@@ -11,11 +11,11 @@
  * Both record stores need the same two facts — which seam, and how a record is
  * keyed — so they live here rather than being copied into each.
  *
- * @module dsh-cbn-credits/seam
+ * @module dsh-cnb-credits/seam
  */
 
 /** Credential-record scope: the plugin's own registered name. */
-export const SCOPE = 'dsh-cbn-credits'
+export const SCOPE = 'dsh-cnb-credits'
 
 /**
  * The credential seam, when this Host has one.

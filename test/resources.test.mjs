@@ -62,7 +62,7 @@ function response() {
 test('an oversized route body removes listeners and drains the request', async () => {
   const { route } = routeFor()
   const request = oversizedRequest()
-  Object.assign(request, { method: 'POST', url: '/__dsh-cbn-credits/api', headers: { host: '127.0.0.1' } })
+  Object.assign(request, { method: 'POST', url: '/__dsh-cnb-credits/api', headers: { host: '127.0.0.1' } })
   const reply = response()
   await route.handler(request, reply)
   assert.equal(reply.status, 413)
@@ -111,7 +111,7 @@ test('a concurrent removal makes a stale edit fail instead of recreating the acc
   apply({ get: name => services[name], logger: web.logger, inject(_names, callback) { callback(web) } }, {})
   const call = async body => {
     const request = new EventEmitter()
-    Object.assign(request, { method: 'POST', url: '/__dsh-cbn-credits/api', headers: { host: '127.0.0.1' } })
+    Object.assign(request, { method: 'POST', url: '/__dsh-cnb-credits/api', headers: { host: '127.0.0.1' } })
     const reply = response()
     const pending = route.handler(request, reply)
     queueMicrotask(() => {
@@ -155,7 +155,7 @@ test('a concurrent duplicate is refused without a credential rewrite', async () 
   const services = { credentials: seam, connection: { requestRejection() {} }, webServer: web.webServer }
   apply({ get: name => services[name], logger: web.logger, inject(_names, callback) { callback(web) } }, {})
   const request = new EventEmitter()
-  Object.assign(request, { method: 'POST', url: '/__dsh-cbn-credits/api', headers: { host: '127.0.0.1' } })
+  Object.assign(request, { method: 'POST', url: '/__dsh-cnb-credits/api', headers: { host: '127.0.0.1' } })
   const reply = response()
   const pending = route.handler(request, reply)
   queueMicrotask(() => {
@@ -194,7 +194,7 @@ test('renaming an account onto an organization created concurrently is refused',
   const ctx = { get: name => services[name], logger: web.logger, inject(_names, callback) { callback(web) } }
   apply(ctx, {})
   const request = new EventEmitter()
-  Object.assign(request, { method: 'POST', url: '/__dsh-cbn-credits/api', headers: { host: '127.0.0.1' } })
+  Object.assign(request, { method: 'POST', url: '/__dsh-cnb-credits/api', headers: { host: '127.0.0.1' } })
   const reply = response()
   const pending = route.handler(request, reply)
   queueMicrotask(() => {

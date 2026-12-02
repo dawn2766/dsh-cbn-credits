@@ -1,5 +1,5 @@
 /**
- * Host half of the CBN credits bundle.
+ * Host half of the CNB credits bundle.
  *
  * It owns four things and nothing else:
  *   1. the account document, in the Harness credential store (`AccountStore`);
@@ -19,7 +19,7 @@
  * accounts' credits in priority order, and it lives in its own record so a pool
  * edit can never rewrite an account.
  *
- * @module dsh-cbn-credits
+ * @module dsh-cnb-credits
  */
 
 import { AccountError, sameOrg, validateAccount } from './src/accounts.mjs'
@@ -30,11 +30,11 @@ import { discoverOrgs, fetchQuota, QuotaError, QUOTA_ERRORS, UPSTREAM_TIMEOUT_MS
 import { credentialsOf } from './src/seam.mjs'
 import { AccountStore } from './src/store.mjs'
 
-export const name = 'dsh-cbn-credits'
+export const name = 'dsh-cnb-credits'
 export const inject = ['credentials']
 
 /** Route the Settings page calls. Deliberately outside any path the shell owns. */
-const ROUTE = '/__dsh-cbn-credits/api'
+const ROUTE = '/__dsh-cnb-credits/api'
 
 /** Default CNB API origin; overridable per document. */
 const DEFAULT_BASE = 'https://api.cnb.cool'
@@ -225,7 +225,7 @@ export function apply(ctx, config) {
       const poolError = error instanceof PoolError ? error : undefined
       // The detail names a transport reason or a status, never the key.
       if (poolError?.detail !== undefined) {
-        ctx.logger?.warn?.(`[dsh-cbn-credits] pool: ${poolError.code} ${JSON.stringify(poolError.detail)}`)
+        ctx.logger?.warn?.(`[dsh-cnb-credits] pool: ${poolError.code} ${JSON.stringify(poolError.detail)}`)
       }
       return {
         ok: true,
@@ -297,7 +297,7 @@ export function apply(ctx, config) {
       } catch (error) {
         const poolError = error instanceof PoolError ? error : undefined
         if (poolError?.detail !== undefined) {
-          ctx.logger?.warn?.(`[dsh-cbn-credits] pool ${action}: ${poolError.code}`)
+          ctx.logger?.warn?.(`[dsh-cnb-credits] pool ${action}: ${poolError.code}`)
         }
         return {
           ok: false,
@@ -348,7 +348,7 @@ export function apply(ctx, config) {
         // no detail. Both are worth a line: the page only ever shows a stable
         // code, so the log is the only place the cause survives.
         const detail = quotaError?.detail === undefined ? '' : ` (${quotaError.detail})`
-        ctx.logger?.warn?.(`[dsh-cbn-credits] ${account.org}: ${quotaError?.code ?? QUOTA_ERRORS.NETWORK}${detail}`)
+        ctx.logger?.warn?.(`[dsh-cnb-credits] ${account.org}: ${quotaError?.code ?? QUOTA_ERRORS.NETWORK}${detail}`)
         return {
           org: account.org,
           ok: false,
@@ -522,7 +522,7 @@ export function apply(ctx, config) {
     if (credentialsOf(ctx) === undefined) {
       if (!warnedNoCredentials) {
         warnedNoCredentials = true
-        ctx.logger?.warn?.('[dsh-cbn-credits] no credential store is mounted; accounts cannot be read or saved')
+        ctx.logger?.warn?.('[dsh-cnb-credits] no credential store is mounted; accounts cannot be read or saved')
       }
       respond(response, 503, { ok: false, error: 'no-credentials' })
       return
@@ -553,7 +553,7 @@ export function apply(ctx, config) {
       return
     }
     // A GET is a read. It must never reach an operation that rewrites the stored
-    // accounts: otherwise one image tag (`<img src="/__dsh-cbn-credits/api?op=remove&org=…">`)
+    // accounts: otherwise one image tag (`<img src="/__dsh-cnb-credits/api?op=remove&org=…">`)
     // deletes or rewrites accounts without a body, a preflight, or a click.
     if (method === 'GET' && MUTATING.has(operation)) {
       respond(response, 405, { ok: false, error: 'method-not-allowed' })
@@ -565,7 +565,7 @@ export function apply(ctx, config) {
       // A store that names its own refusal keeps that code: the page has a
       // sentence for it, and "internal" would only say something went wrong.
       const code = error?.code === 'no-credentials' ? 'no-credentials' : 'internal'
-      ctx.logger?.warn?.(`[dsh-cbn-credits] ${operation} failed: ${error?.message ?? 'unknown error'}`)
+      ctx.logger?.warn?.(`[dsh-cnb-credits] ${operation} failed: ${error?.message ?? 'unknown error'}`)
       respond(response, code === 'no-credentials' ? 503 : 500, { ok: false, error: code })
     }
   }
@@ -573,7 +573,7 @@ export function apply(ctx, config) {
   ctx.inject(['webServer'], webCtx => {
     webCtx.effect(
       () => webCtx.webServer.register({ kind: 'exact', path: ROUTE, handler: handle }),
-      'dsh-cbn-credits: quota route',
+      'dsh-cnb-credits: quota route',
     )
   })
 }
