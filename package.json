@@ -30,7 +30,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/logic.test.mjs test/page.test.mjs test/pool.test.mjs",
+    "test": "node --test test/logic.test.mjs test/page.test.mjs test/pool.test.mjs test/resources.test.mjs",
     "check": "node scripts/check-locales.mjs && node scripts/check-keys.mjs && node scripts/check-classes.mjs && node scripts/check-theme.mjs",
     "test:host": "node test/host-integration.mjs",
     "test:live": "node test/host-integration.mjs --live"
@@ -50,7 +50,7 @@
     "url": "git+https://github.com/dawn2766/dsh-cbn-credits.git"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=24.9.0"
   },
   "dsh": {
     "bundle": {

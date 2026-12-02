@@ -70,14 +70,6 @@ export function parse(source) {
   /** @returns {{ indent: number, value: any, kind: 'map' | 'list' }} the current container. */
   const top = () => stack[stack.length - 1]
 
-  /** Attach a finished child to its parent. */
-  const attach = (key, value) => {
-    if (stack.length === 0) { root = value; return }
-    const parent = top()
-    if (parent.kind === 'list') parent.value.push(value)
-    else parent.value[key] = value
-  }
-
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
     const trimmed = line.trim()

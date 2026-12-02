@@ -185,6 +185,7 @@ function makeExchange(body, method = 'POST') {
       if (event === 'aborted') { /* nothing */ }
       return request
     },
+    off() { return request },
     resume() {},
   }
   const response = {

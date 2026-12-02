@@ -68,43 +68,57 @@ function readJsonBody(request) {
     const chunks = []
     let size = 0
     let settled = false
-    const fail = error => {
+    const cleanup = () => {
+      request.off('data', onData)
+      request.off('end', onEnd)
+      request.off('error', fail)
+      request.off('aborted', onAborted)
+    }
+    const settle = (callback, value) => {
       if (settled) return
       settled = true
-      reject(error)
+      cleanup()
+      chunks.length = 0
+      callback(value)
     }
-    request.on('data', chunk => {
+    const fail = error => settle(reject, error)
+    const onData = chunk => {
       size += chunk.length
       if (size > BODY_LIMIT) {
+        // Stop buffering and drain the remainder so a slow oversized upload
+        // cannot keep this route's listeners and connection alive indefinitely.
         chunks.length = 0
         fail(Object.assign(new Error('body-too-large'), { code: 'body-too-large' }))
+        request.resume()
         return
       }
       chunks.push(chunk)
-    })
-    request.on('end', () => {
+    }
+    const onEnd = () => {
       if (settled) return
-      settled = true
       const raw = Buffer.concat(chunks).toString('utf8')
       if (raw.trim().length === 0) {
-        resolve({})
+        settle(resolve, {})
         return
       }
       let parsed
       try {
         parsed = JSON.parse(raw)
       } catch {
-        reject(Object.assign(new Error('bad-json'), { code: 'bad-json' }))
+        settle(reject, Object.assign(new Error('bad-json'), { code: 'bad-json' }))
         return
       }
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        reject(Object.assign(new Error('bad-json'), { code: 'bad-json' }))
+        settle(reject, Object.assign(new Error('bad-json'), { code: 'bad-json' }))
         return
       }
-      resolve(parsed)
-    })
+      settle(resolve, parsed)
+    }
+    const onAborted = () => fail(Object.assign(new Error('aborted'), { code: 'aborted' }))
+    request.on('data', onData)
+    request.on('end', onEnd)
     request.on('error', fail)
-    request.on('aborted', () => fail(Object.assign(new Error('aborted'), { code: 'aborted' })))
+    request.on('aborted', onAborted)
   })
 }
 
@@ -372,6 +386,9 @@ export function apply(ctx, config) {
     const existing = replaced.length > 0
       ? document.accounts.find(account => sameOrg(account.org, replaced))
       : undefined
+    if (existing !== undefined && existing.org !== replaced) {
+      return { ok: false, error: 'stale-account', ...AccountStore.publicState(document, defaultBase) }
+    }
     // An edit that names an account this document no longer holds is a stale
     // page, not a create with a missing token: say which it is.
     if (replaced.length > 0 && existing === undefined) {
@@ -412,28 +429,38 @@ export function apply(ctx, config) {
     // check runs again inside the write, against the document the write will
     // actually replace — the one read above is only a fast answer, and two
     // concurrent adds must not both pass it.
-    const clash = current => {
-      if (current.accounts.some(entry => sameOrg(entry.org, org) && entry.org !== existing?.org)) {
+    const refusalFor = current => {
+      const target = previous === undefined
+        ? current.accounts.find(entry => sameOrg(entry.org, org))
+        : current.accounts.find(entry => entry.org === previous)
+      if (previous !== undefined) {
+        if (target === undefined || target.org !== previous) {
+          return { ok: false, error: 'stale-account' }
+        }
+        if (target.token !== existing?.token) {
+          return { ok: false, error: 'stale-account' }
+        }
+      }
+      const occupant = current.accounts.find(entry => sameOrg(entry.org, org))
+      if (occupant !== undefined && occupant.org !== previous) {
         return { ok: false, error: 'duplicate-org', field: 'org' }
       }
-      if (existing === undefined && current.accounts.length >= MAX_ACCOUNTS) {
+      if (previous === undefined && target === undefined && current.accounts.length >= MAX_ACCOUNTS) {
         return { ok: false, error: 'too-many-accounts', limit: MAX_ACCOUNTS }
       }
       return undefined
     }
-    const early = clash(document)
-    if (early !== undefined) return early
     // The list is re-read inside the write, so the replaced row is identified by
     // its organization — the only identity an account has — and not by object.
     const previous = existing?.org
+    const early = refusalFor(document)
+    if (early !== undefined) return early
     let refusal
     const written = await store.update(current => {
-      const refused = clash(current)
+      const refused = refusalFor(current)
       if (refused !== undefined) {
         refusal = refused
-        // The write still has to produce a document; leaving it untouched makes
-        // the refusal a no-op on the stored record.
-        return current
+        return undefined
       }
       return {
         ...current,
@@ -443,6 +470,9 @@ export function apply(ctx, config) {
       }
     })
     if (refusal !== undefined) return refusal
+    if (written === undefined || !written.accounts.some(entry => sameOrg(entry.org, org))) {
+      return { ok: false, error: 'stale-account' }
+    }
     return { ok: true, ...AccountStore.publicState(written, defaultBase), org }
   }
 

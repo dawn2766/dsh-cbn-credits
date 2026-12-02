@@ -802,6 +802,7 @@ window.__ModuleLoader__.load({
       'duplicate-org': 'errDuplicateOrg',
       'too-many-accounts': 'errTooMany',
       'account-not-found': 'errAccountNotFound',
+      'stale-account': 'errAccountNotFound',
       'org-undiscoverable': 'errOrgUndiscoverable',
       'org-ambiguous': 'pickOrg',
       'no-credentials': 'errNoCredentials',
@@ -1326,10 +1327,6 @@ window.__ModuleLoader__.load({
      * of this allowance is really spent, frozen credits included. The page names
      * no status in words, so the bar is a reading, not a judgement.
      *
-     * The fill is clamped to the track; the reading is not. A share above 100
-     * still prints as the number it is (the allowance is overspent, which is a
-     * fact about the account, not an error in the bar), while `aria-valuenow`
-     * stays inside its own 0–100 range and `aria-valuetext` says the real value.
      *
      * The sentence that says which reading this bar draws — actual usage, not the
      * booked figure — used to travel only in a `title` on the label beside it, so

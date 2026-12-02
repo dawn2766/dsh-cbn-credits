@@ -91,6 +91,8 @@ async function requestJson(url, { token, timeoutMs, fetchImpl, notFound, label }
     )
   }
   if (!response.ok) {
+    // Release the unread error body before reporting the stable failure code.
+    try { await response.body?.cancel() } catch { /* preserve the HTTP failure */ }
     const code = response.status === 401 || response.status === 403
       ? QUOTA_ERRORS.FORBIDDEN
       : response.status === 404 && notFound !== undefined ? notFound : QUOTA_ERRORS.HTTP

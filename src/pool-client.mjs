@@ -17,8 +17,8 @@
 
 import { UPSTREAM_TIMEOUT_MS } from './quota.mjs'
 
-/** Largest pool response this module will read, in characters. */
-const RESPONSE_MAX = 64 * 1024
+/** Largest pool response this module will read, in UTF-8 wire bytes. */
+const RESPONSE_MAX_BYTES = 64 * 1024
 
 /** Stable error codes the page renders. */
 export const POOL_ERRORS = Object.freeze({
@@ -126,22 +126,60 @@ async function call(coordinates, options = {}) {
     throw new PoolError(POOL_ERRORS.NETWORK, { reason: String(error?.message ?? error).slice(0, 120) })
   }
 
-  if (response.status === 401) throw new PoolError(POOL_ERRORS.UNAUTHORIZED)
-  if (response.status === 403) throw new PoolError(POOL_ERRORS.FORBIDDEN)
-  if (response.status === 400) throw new PoolError(POOL_ERRORS.BAD_REQUEST)
-  if (response.status === 503) throw new PoolError(POOL_ERRORS.NOT_CONFIGURED)
-  if (!response.ok) throw new PoolError(POOL_ERRORS.HTTP, { status: response.status })
+  // A rejected response still owns an unread body. Cancel it before returning so
+  // undici can release the connection instead of retaining it until the peer ends.
+  if (!response.ok) {
+    try { await response.body?.cancel() } catch { /* preserve the HTTP failure */ }
+    if (response.status === 401) throw new PoolError(POOL_ERRORS.UNAUTHORIZED)
+    if (response.status === 403) throw new PoolError(POOL_ERRORS.FORBIDDEN)
+    if (response.status === 400) throw new PoolError(POOL_ERRORS.BAD_REQUEST)
+    if (response.status === 503) throw new PoolError(POOL_ERRORS.NOT_CONFIGURED)
+    throw new PoolError(POOL_ERRORS.HTTP, { status: response.status })
+  }
 
   let payload
   try {
-    const text = await response.text()
-    if (text.length > RESPONSE_MAX) throw new PoolError(POOL_ERRORS.BAD_RESPONSE)
-    payload = JSON.parse(text)
+    payload = await readPoolResponse(response)
   } catch (error) {
     if (error instanceof PoolError) throw error
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw new PoolError(POOL_ERRORS.TIMEOUT)
+    }
     throw new PoolError(POOL_ERRORS.BAD_RESPONSE)
   }
   return poolView(payload)
+}
+
+/** Read at most 64 KiB of UTF-8 wire data; never buffer an unbounded reply. */
+async function readPoolResponse(response) {
+  const reader = response.body?.getReader?.()
+  let text = ''
+  if (reader === undefined) {
+    // Only response stand-ins without a Web stream take this fallback.
+    text = await response.text()
+  } else {
+    const decoder = new TextDecoder()
+    let received = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        received += value.byteLength
+        if (received > RESPONSE_MAX_BYTES) {
+          await reader.cancel().catch(() => {})
+          throw new PoolError(POOL_ERRORS.BAD_RESPONSE)
+        }
+        text += decoder.decode(value, { stream: true })
+      }
+      text += decoder.decode()
+    } finally {
+      reader.releaseLock()
+    }
+  }
+  if (Buffer.byteLength(text, 'utf8') > RESPONSE_MAX_BYTES) {
+    throw new PoolError(POOL_ERRORS.BAD_RESPONSE)
+  }
+  return JSON.parse(text)
 }
 
 /**

@@ -75,16 +75,23 @@ export class AccountStore {
 
   /**
    * Apply one mutation under the seam's exclusive write path.
-   * @param {(document: ReturnType<typeof readDocument>) => ReturnType<typeof readDocument>} mutate - pure document edit.
-   * @returns {Promise<ReturnType<typeof readDocument>>} the document after the write.
+   * @param {(document: ReturnType<typeof readDocument>) => ReturnType<typeof readDocument> | undefined} mutate - pure document edit; `undefined` declines the write.
+   * @returns {Promise<ReturnType<typeof readDocument> | undefined>} the document after the write, or `undefined` when the mutation declined it.
    * @throws {Error} carrying `code: 'no-credentials'` when no seam is mounted.
    */
   async update(mutate) {
     const seam = credentialsOf(this.ctx)
     if (seam === undefined) throw noCredentials()
-    const next = await seam.modifyRecord(this.keyFor(), async current =>
-      ({ kind: 'grant', payload: mutate(readDocument(current)) }))
-    return readDocument(next)
+    let declined = false
+    const next = await seam.modifyRecord(this.keyFor(), async current => {
+      const document = mutate(readDocument(current))
+      if (document === undefined) {
+        declined = true
+        return undefined
+      }
+      return { kind: 'grant', payload: document }
+    })
+    return declined ? undefined : readDocument(next)
   }
 
   /**
