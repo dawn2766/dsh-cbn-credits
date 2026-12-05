@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CNB credits",
-    "description": "Adds a CNB credits page to DeepSeek Harness settings. A totals card at the top sums the allowance, used, frozen and what is left across every account; below it each CNB organization has a card with one row of used (frozen included), total and what is left, under a bar labelled Actual usage. AI credits, dev core-hours and CI core-hours all read as actual usage. Accounts can be added, edited and removed there. Used is what CNB has booked; actual usage is used plus frozen, and the bar, the percentage and what is left all follow it. The same page carries the relay's call chain: import the relay address and a system key to see which account is spending right now, drag to reorder priority, and switch to another account at any time. Each account's CNB token and the system key live only in this machine's credential store and are read by the local service; reads happen when the page opens and when you press Refresh."
+    "description": "Adds a CNB credits settings page to track multi-account AI credits, dev/CI core-hours, and manage accounts and relay call-chain priority."
   }
 }
